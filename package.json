@@ -9,6 +9,7 @@
     "deploy:dryrun": "hardhat run scripts/deploy.js",
     "deploy:local": "hardhat run scripts/deploy.js --network localhost",
     "deploy:sepolia": "hardhat run scripts/deploy.js --network sepolia",
+    "deploy:sepolia-demo": "hardhat run scripts/deploy-sepolia-demo.js --network sepolia",
     "deploy:mainnet": "hardhat run scripts/deploy.js --network mainnet",
     "verify": "hardhat verify",
     "check-owners": "hardhat run scripts/check-owners.js",

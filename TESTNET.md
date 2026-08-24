@@ -46,6 +46,18 @@ Config: **all fee tiers 0 bps** (fee-free); native ETH + both stables wired to S
 - `createClaimable(token, amount, txCode, claimAddr, expiry)` locks funds to a one-time key; the holder of
   that key signs and calls `claimTo(...)` to any address (front-run-safe). See the docs / contract NatSpec.
 
+## Reproduce this deployment
+
+```bash
+# set SEPOLIA_RPC_URL + a funded PRIVATE_KEY in .env, then:
+npm ci
+npm run deploy:sepolia-demo
+```
+
+`scripts/deploy-sepolia-demo.js` deploys the protocol + open-mint `tUSDC`/`tUSDT`, wires native ETH and both
+stables to the real Sepolia Chainlink feeds, and launches fee-free — writing the addresses to
+`deployment-sepolia.json`. It's Sepolia-only by design (treasury = deployer; mock, open-mint tokens).
+
 ## Notes
 
 - **Testnet only.** Mock tokens are open-mint and worthless; the deployer is the temporary owner/treasury.
