@@ -1,0 +1,30 @@
+{
+  "name": "vektes-contracts",
+  "version": "1.0.0",
+  "description": "Vektes Protocol - Smart Contracts",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "test:coverage": "hardhat coverage",
+    "deploy:dryrun": "hardhat run scripts/deploy.js",
+    "deploy:local": "hardhat run scripts/deploy.js --network localhost",
+    "deploy:sepolia": "hardhat run scripts/deploy.js --network sepolia",
+    "deploy:mainnet": "hardhat run scripts/deploy.js --network mainnet",
+    "verify": "hardhat verify",
+    "check-owners": "hardhat run scripts/check-owners.js",
+    "verify-accept": "node scripts/verify-accept.js",
+    "verify-accept-mainnet": "node scripts/verify-accept-mainnet.js",
+    "monitor": "node scripts/monitor.js",
+    "alerts": "node scripts/alerts.js",
+    "transfer-ownership": "hardhat run scripts/transfer-ownership.js",
+    "add-liquidity": "hardhat run scripts/add-liquidity.js",
+    "whitepaper": "node scripts/build-whitepaper.js"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "@openzeppelin/contracts": "^5.0.0",
+    "dotenv": "^16.4.0",
+    "hardhat": "^2.22.0",
+    "marked": "^12.0.2"
+  }
+}

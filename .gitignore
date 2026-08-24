@@ -1,0 +1,16 @@
+node_modules/
+cache/
+artifacts/
+typechain-types/
+coverage/
+coverage.json
+.env
+.env.deployer
+.env.local
+deployment.json
+deployment-v2.json
+deployment-sepolia.json
+.cf-purge
+
+# Audit source bundles (regenerated on demand via `git archive`)
+vektes-v2-audit-*.zip
