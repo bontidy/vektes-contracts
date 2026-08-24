@@ -1,5 +1,12 @@
 # Vektes Protocol — Smart Contracts
 
+[![tests](https://github.com/bontidy/vektes-contracts/actions/workflows/test.yml/badge.svg)](https://github.com/bontidy/vektes-contracts/actions/workflows/test.yml)
+[![coverage](https://img.shields.io/badge/coverage-~98%25-brightgreen)](#security)
+[![v1 audit](https://img.shields.io/badge/v1%20audit-CertiK%200%20crit%20%2F%200%20major-1f6feb)](SECURITY.md#audits)
+[![v2 audit](https://img.shields.io/badge/v2%20audit-pending%20re--audit-orange)](SECURITY.md#audits)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Solidity](https://img.shields.io/badge/solidity-0.8.28-363636)](hardhat.config.js)
+
 > The settlement layer for on-chain payments. Every transfer is final.
 
 Vektes is a neutral, non-custodial **settlement primitive** on Ethereum. It adds wire-transfer-style
@@ -7,6 +14,8 @@ guarantees to ordinary token transfers — **deduplication** (a per-recipient co
 impossible), **settlement scheduling** (hold funds until a chosen date), **sender-irrevocability**, and
 **recipient rejection** of pending transfers. Platforms embed it to settle real payments with finality;
 end users can also use it directly.
+
+**📋 [FEATURES.md](FEATURES.md)** — the full, current feature list (what's live in v1 and what's coming in v2).
 
 ## Versions
 
