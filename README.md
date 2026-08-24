@@ -4,6 +4,7 @@
 [![coverage](https://img.shields.io/badge/coverage-~98%25-brightgreen)](#security)
 [![v1 audit](https://img.shields.io/badge/v1%20audit-CertiK%200%20crit%20%2F%200%20major-1f6feb)](SECURITY.md#audits)
 [![v2 audit](https://img.shields.io/badge/v2%20audit-pending%20re--audit-orange)](SECURITY.md#audits)
+[![testnet](https://img.shields.io/badge/testnet-Sepolia%20live-8250df)](TESTNET.md)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Solidity](https://img.shields.io/badge/solidity-0.8.28-363636)](hardhat.config.js)
 
@@ -22,7 +23,7 @@ end users can also use it directly.
 | Version | Contract | Status |
 |---|---|---|
 | **v1** | `VektesProtocol.sol` | **Live on Ethereum mainnet.** CertiK-audited (0 Critical / 0 Major). |
-| **v2** | `VektesProtocolV2.sol` | **Built + tested; pending CertiK re-audit.** A new, standalone deployment — v1 stays live and immutable; there is no shared state or migration. |
+| **v2** | `VektesProtocolV2.sol` | **Built + tested; pending CertiK re-audit.** A new, standalone deployment — v1 stays live and immutable; there is no shared state or migration. **Live on Sepolia for testing → [TESTNET.md](TESTNET.md).** |
 
 The `$VEK` token and vesting are unchanged across versions (no token migration).
 
