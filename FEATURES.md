@@ -50,7 +50,7 @@ the app.
 
 - **$VEK** — fixed **1,000,000,000** supply, no mint function, `ERC20Permit`, burnable. Team/insider allocation vested (1-yr cliff + 3-yr linear, UNCX); liquidity locked 12 months.
 - **Market** — Uniswap v3 VEK/USDT pool.
-- **Security** — CertiK-audited (v1 `audit-1.1.0`: 0 Critical / 0 Major). v2 frozen at tag `audit-2.3.0` for re-audit.
+- **Security** — CertiK-audited (v1 `audit-1.1.0`: 0 Critical / 0 Major). v2 frozen at tag `audit-2.4.0` for re-audit.
 - **Apps** — public dApp at **app.vektes.com**; **Alaru** is the first integrating platform (settles gig-work payouts through Vektes).
 
 ---

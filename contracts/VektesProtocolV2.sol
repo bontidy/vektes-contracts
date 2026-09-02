@@ -347,7 +347,6 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     error TransferNotFound(bytes32 transferKey);
     error NotRecipient(address caller, address expectedRecipient);
     error SettlementDateNotReached(uint256 settlementDate, uint256 currentTime);
-    error RejectWindowClosed(uint256 settlementDate, uint256 currentTime);
     error AlreadyReleased(bytes32 transferKey);
     error AlreadyRejected(bytes32 transferKey);
     error ZeroAmount();
@@ -623,16 +622,16 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         emit TransferReleased(key, t.recipient, msg.sender, t.token, t.amount, block.timestamp);
     }
 
-    /// @notice §1 Recipient declines a pending scheduled transfer BEFORE its settlement date; the full
-    ///         escrow (net + fee) is refunded to the ORIGINAL SENDER. Only the recipient may call; the
-    ///         sender can never cancel, reverse, or redirect. Window closes strictly at the settlement date.
+    /// @notice §1 Recipient declines a pending scheduled transfer at ANY time until it is released; the
+    ///         full escrow (net + fee) is refunded to the ORIGINAL SENDER. Only the recipient may call;
+    ///         the sender can never cancel, reverse, or redirect. After the settlement date this races
+    ///         release() (whichever lands first wins); a released transfer can no longer be rejected.
     function reject(address sender, bytes32 txCode) external nonReentrant {
         bytes32 key = keccak256(abi.encodePacked(sender, msg.sender, txCode));
         Transfer storage t = transfers[key];
 
         if (t.amount == 0) revert TransferNotFound(key);
         if (msg.sender != t.recipient) revert NotRecipient(msg.sender, t.recipient);
-        if (block.timestamp >= t.settlementDate) revert RejectWindowClosed(t.settlementDate, block.timestamp);
         if (t.released) revert AlreadyReleased(key);
         if (t.rejected) revert AlreadyRejected(key);
 
@@ -655,7 +654,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     ///         the sender still cannot cancel, reverse, or redirect. Not pausable (like release/reject).
     /// @dev Sender-only by construction: the key binds msg.sender as the sender, so a non-sender's key
     ///      simply won't be found. `newDate` must be strictly less than the current date (0/past is allowed,
-    ///      which makes the transfer immediately releasable and closes the recipient's reject window).
+    ///      which makes the transfer immediately releasable; the recipient's reject option stays open until release).
     /// @param recipient Original recipient.
     /// @param txCode The code used in the original send.
     /// @param newDate The new, earlier settlement date.

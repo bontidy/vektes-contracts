@@ -168,17 +168,16 @@ describe("VektesProtocolV2", function () {
         .to.be.revertedWithCustomError(protocol, "AlreadyReleased");
     });
 
-    it("shortening to the past makes it immediately releasable and closes the reject window", async function () {
+    it("shortening to the past makes it immediately releasable; the reject option stays open until release", async function () {
       const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
       const now = await time.latest();
+      const before = await usdc.balanceOf(sender.address);
       await protocol.connect(sender).send(await usdc.getAddress(), recipient.address, U(5000), CODE("SH4"), now + 100000);
-      await protocol.connect(sender).shortenSettlementDate(recipient.address, CODE("SH4"), 1); // → past
-      // recipient can no longer reject (window closed)
+      await protocol.connect(sender).shortenSettlementDate(recipient.address, CODE("SH4"), 1); // → past, now releasable
+      // reject window no longer closes at the date: the recipient may still decline until release
       await expect(protocol.connect(recipient).reject(sender.address, CODE("SH4")))
-        .to.be.revertedWithCustomError(protocol, "RejectWindowClosed");
-      // but anyone can release immediately
-      await protocol.connect(recipient).release(sender.address, recipient.address, CODE("SH4"));
-      expect(await usdc.balanceOf(recipient.address)).to.equal(U(5000));
+        .to.emit(protocol, "TransferRejected");
+      expect(await usdc.balanceOf(sender.address)).to.equal(before); // sender made whole
     });
   });
 
@@ -196,16 +195,55 @@ describe("VektesProtocolV2", function () {
       expect(await protocol.accruedFees(await usdc.getAddress())).to.equal(0);
     });
 
-    it("only the recipient may reject; reject window closes at the date", async function () {
+    it("only the recipient may reject; the reject option stays open after the date (until release)", async function () {
       const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
       const t = (await time.latest()) + 3600;
       await protocol.connect(sender).send(await usdc.getAddress(), recipient.address, U(5000), CODE("R2"), t);
       // a non-recipient's key (sender, other, code) doesn't exist → can't reject someone else's transfer
       await expect(protocol.connect(other).reject(sender.address, CODE("R2")))
         .to.be.revertedWithCustomError(protocol, "TransferNotFound");
-      await time.increaseTo(t);
+      // past the settlement date, the recipient may STILL reject (window no longer closes at the date)
+      await time.increaseTo(t + 1);
       await expect(protocol.connect(recipient).reject(sender.address, CODE("R2")))
-        .to.be.revertedWithCustomError(protocol, "RejectWindowClosed");
+        .to.emit(protocol, "TransferRejected");
+    });
+  });
+
+  describe("Scheduled: post-settlement reject & release/reject race (§1)", function () {
+    it("recipient may reject after the settlement date, before release → sender refunded net + fee", async function () {
+      const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
+      const t = (await time.latest()) + 3600;
+      const amount = U(50000); // carries a fee
+      const before = await usdc.balanceOf(sender.address);
+      await protocol.connect(sender).send(await usdc.getAddress(), recipient.address, amount, CODE("PR1"), t);
+      await time.increaseTo(t + 100000); // well past the date
+      await expect(protocol.connect(recipient).reject(sender.address, CODE("PR1")))
+        .to.emit(protocol, "TransferRejected");
+      expect(await usdc.balanceOf(sender.address)).to.equal(before);
+      expect(await protocol.accruedFees(await usdc.getAddress())).to.equal(0);
+    });
+
+    it("cannot reject once released (AlreadyReleased)", async function () {
+      const { protocol, usdc, sender, recipient, keeper } = await loadFixture(deployFixture);
+      const t = (await time.latest()) + 3600;
+      await protocol.connect(sender).send(await usdc.getAddress(), recipient.address, U(5000), CODE("PR2"), t);
+      await time.increaseTo(t + 1);
+      await protocol.connect(keeper).release(sender.address, recipient.address, CODE("PR2"));
+      await expect(protocol.connect(recipient).reject(sender.address, CODE("PR2")))
+        .to.be.revertedWithCustomError(protocol, "AlreadyReleased");
+    });
+
+    it("cannot release once rejected (AlreadyRejected); batch skips a rejected transfer", async function () {
+      const { protocol, usdc, sender, recipient, keeper } = await loadFixture(deployFixture);
+      const t = (await time.latest()) + 3600;
+      await protocol.connect(sender).send(await usdc.getAddress(), recipient.address, U(5000), CODE("PR3"), t);
+      await time.increaseTo(t + 1);
+      await protocol.connect(recipient).reject(sender.address, CODE("PR3"));
+      await expect(protocol.connect(keeper).release(sender.address, recipient.address, CODE("PR3")))
+        .to.be.revertedWithCustomError(protocol, "AlreadyRejected");
+      await expect(protocol.connect(keeper).releaseMany([sender.address], [recipient.address], [CODE("PR3")]))
+        .to.not.be.reverted; // skipped, no revert
+      expect(await usdc.balanceOf(recipient.address)).to.equal(0);
     });
   });
 
