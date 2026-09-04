@@ -1052,4 +1052,159 @@ describe("VektesProtocolV2", function () {
         .to.be.revertedWithCustomError(protocol, "AllowanceNotFound");
     });
   });
+
+  // ─────────────────────────────────────────────────────────────────────────
+  //  CertiK preliminary remediations
+  // ─────────────────────────────────────────────────────────────────────────
+  describe("CertiK VEV-06: address(this) as destination is rejected", function () {
+    it("send / sendNative / claimTo / claimCampaign reject the protocol itself", async function () {
+      const { protocol, usdc, sender, other } = await loadFixture(deployFixture);
+      const P = await protocol.getAddress();
+      await expect(protocol.connect(sender).send(await usdc.getAddress(), P, U(1000), CODE("s6"), 0))
+        .to.be.revertedWithCustomError(protocol, "InvalidRecipient");
+      await expect(protocol.connect(sender)["sendNative(address,bytes32,uint256)"](P, CODE("n6"), 0, { value: 1 }))
+        .to.be.revertedWithCustomError(protocol, "InvalidRecipient");
+      // payoutTo == protocol is rejected before any lookup/signature
+      await expect(protocol.connect(other).claimTo(sender.address, other.address, CODE("c6"), P, "0x"))
+        .to.be.revertedWithCustomError(protocol, "InvalidRecipient");
+      await expect(protocol.connect(other).claimCampaign(sender.address, other.address, CODE("cc6"), P, "0x"))
+        .to.be.revertedWithCustomError(protocol, "InvalidRecipient");
+    });
+  });
+
+  describe("CertiK VEV-02: claim window closes at expiry (claim vs reclaim are mutually exclusive)", function () {
+    async function signClaim(w, protocol, sender, claimAddr, txCode, payoutTo) {
+      const chainId = (await ethers.provider.getNetwork()).chainId;
+      const domain = { name: "VektesProtocolV2", version: "2", chainId, verifyingContract: await protocol.getAddress() };
+      const types = { Claim: [
+        { name: "sender", type: "address" }, { name: "claimAddr", type: "address" },
+        { name: "txCode", type: "bytes32" }, { name: "payoutTo", type: "address" } ]};
+      return w.signTypedData(domain, types, { sender, claimAddr, txCode, payoutTo });
+    }
+
+    it("claimTo reverts at/after expiry; reclaim then succeeds", async function () {
+      const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
+      const claim = ethers.Wallet.createRandom();
+      const expiry = (await time.latest()) + 3600;
+      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(5000), CODE("W1"), claim.address, expiry);
+      await time.increaseTo(expiry); // window is now closed
+      const sig = await signClaim(claim, protocol, sender.address, claim.address, CODE("W1"), recipient.address);
+      await expect(protocol.connect(other).claimTo(sender.address, claim.address, CODE("W1"), recipient.address, sig))
+        .to.be.revertedWithCustomError(protocol, "ClaimWindowClosed");
+      // the sender-reclaim path is the only one open now
+      await expect(protocol.connect(sender).reclaim(claim.address, CODE("W1"))).to.emit(protocol, "ClaimableReclaimed");
+    });
+
+    it("claimCampaign reverts at/after expiry; reclaimCampaign then succeeds", async function () {
+      const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
+      const camp = ethers.Wallet.createRandom();
+      const expiry = (await time.latest()) + 3600;
+      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(3000), camp.address, CODE("W2"), expiry);
+      await time.increaseTo(expiry);
+      const sig = await signClaim(camp, protocol, sender.address, camp.address, CODE("W2"), recipient.address);
+      await expect(protocol.connect(other).claimCampaign(sender.address, camp.address, CODE("W2"), recipient.address, sig))
+        .to.be.revertedWithCustomError(protocol, "ClaimWindowClosed");
+      await expect(protocol.connect(sender).reclaimCampaign(camp.address, CODE("W2"))).to.emit(protocol, "CampaignReclaimed");
+    });
+  });
+
+  describe("CertiK VEV-04: fee cap + maxFee=0 is a real (zero) cap", function () {
+    it("updateFeeTier rejects feeBps above MAX_FEE_BPS (1000); 1000 is allowed", async function () {
+      const { protocol, owner } = await loadFixture(deployFixture);
+      expect(await protocol.MAX_FEE_BPS()).to.equal(1000);
+      await expect(protocol.connect(owner).updateFeeTier(1, U(100000), 1001))
+        .to.be.revertedWithCustomError(protocol, "FeeExceedsCap");
+      await expect(protocol.connect(owner).updateFeeTier(1, U(100000), 100000)) // the old "100%"
+        .to.be.revertedWithCustomError(protocol, "FeeExceedsCap");
+      await expect(protocol.connect(owner).updateFeeTier(1, U(100000), 1000)).to.emit(protocol, "FeeTierUpdated");
+    });
+
+    it("a user can demand a zero fee: maxFee=0 reverts when a fee would apply, passes when free", async function () {
+      const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
+      const a = await usdc.getAddress();
+      const send6 = "send(address,address,uint256,bytes32,uint256,uint256)";
+      // free tier: $5k → fee 0, so maxFee=0 is satisfied
+      await protocol.connect(sender)[send6](a, recipient.address, U(5000), CODE("F0"), 0, 0);
+      // $50k would incur a 2.5 USDC fee → maxFee=0 must reject it (previously 0 meant "no cap")
+      await expect(protocol.connect(sender)[send6](a, recipient.address, U(50000), CODE("F1"), 0, 0))
+        .to.be.revertedWithCustomError(protocol, "FeeExceedsMax");
+    });
+  });
+
+  describe("CertiK VEV-05: a rejected scheduled transfer reverses its fee volume", function () {
+    it("reject subtracts the transfer's USD volume (same period); tier drops back", async function () {
+      const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
+      const a = await usdc.getAddress();
+      const t = (await time.latest()) + 3600;
+      await protocol.connect(sender).send(a, recipient.address, U(50000), CODE("V5"), t); // scheduled, counts volume
+      expect(await protocol.monthlyVolume(sender.address)).to.equal(U(50000));
+      expect((await protocol.getCurrentTier(sender.address))[0]).to.equal(1);
+      await protocol.connect(recipient).reject(sender.address, CODE("V5"));
+      expect(await protocol.monthlyVolume(sender.address)).to.equal(0);          // reversed
+      expect((await protocol.getCurrentTier(sender.address))[0]).to.equal(0);    // back to free tier
+    });
+
+    it("does not underflow / over-reverse when the period has already rolled over", async function () {
+      const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
+      const a = await usdc.getAddress();
+      const t = (await time.latest()) + 3600;
+      await protocol.connect(sender).send(a, recipient.address, U(50000), CODE("V5b"), t);
+      await time.increase(31 * 86400); // new 30-day period → live volume is already 0
+      await protocol.connect(recipient).reject(sender.address, CODE("V5b")); // guard skips the reversal
+      // stored tally is untouched (no underflow / over-reverse) and the live tier is the free tier
+      expect(await protocol.monthlyVolume(sender.address)).to.equal(U(50000));
+      expect((await protocol.getCurrentTier(sender.address))[0]).to.equal(0);
+    });
+  });
+
+  describe("CertiK VEV-03/07: undeliverable push defers to a credit; batch survives; withdraw pull", function () {
+    async function deployRR() {
+      const RR = await ethers.getContractFactory("RejectingRecipient");
+      const rr = await RR.deploy(); await rr.waitForDeployment();
+      return rr;
+    }
+
+    it("a native release to a non-receivable contract credits instead of reverting; recipient withdraws", async function () {
+      const { protocol, sender, keeper, other } = await loadFixture(deployFixture);
+      const P = await protocol.getAddress();
+      const rr = await deployRR(); const rrA = await rr.getAddress();
+      const t = (await time.latest()) + 3600;
+      await protocol.connect(sender)["sendNative(address,bytes32,uint256)"](rrA, CODE("D1"), t, { value: ethers.parseEther("1") });
+      await time.increaseTo(t);
+      // release does NOT revert — the undeliverable push is credited
+      await expect(protocol.connect(keeper).release(sender.address, rrA, CODE("D1")))
+        .to.emit(protocol, "PayoutDeferred").withArgs(rrA, ethers.ZeroAddress, ethers.parseEther("1"));
+      expect(await protocol.withdrawable(rrA, ethers.ZeroAddress)).to.equal(ethers.parseEther("1"));
+      // the beneficiary pulls the credit out to an address that CAN receive
+      const before = await ethers.provider.getBalance(other.address);
+      await rr.pull(P, ethers.ZeroAddress, other.address);
+      expect(await ethers.provider.getBalance(other.address)).to.equal(before + ethers.parseEther("1"));
+      expect(await protocol.withdrawable(rrA, ethers.ZeroAddress)).to.equal(0);
+    });
+
+    it("releaseMany with one undeliverable entry does not revert the whole batch (VEV-07)", async function () {
+      const { protocol, sender, recipient, keeper } = await loadFixture(deployFixture);
+      const rr = await deployRR(); const rrA = await rr.getAddress();
+      const t = (await time.latest()) + 3600;
+      const good = await ethers.provider.getBalance(recipient.address);
+      await protocol.connect(sender)["sendNative(address,bytes32,uint256)"](recipient.address, CODE("B1"), t, { value: ethers.parseEther("1") });
+      await protocol.connect(sender)["sendNative(address,bytes32,uint256)"](rrA, CODE("B2"), t, { value: ethers.parseEther("2") });
+      await time.increaseTo(t);
+      await expect(protocol.connect(keeper).releaseMany(
+        [sender.address, sender.address], [recipient.address, rrA], [CODE("B1"), CODE("B2")]
+      )).to.not.be.reverted;
+      expect(await ethers.provider.getBalance(recipient.address)).to.equal(good + ethers.parseEther("1")); // good one delivered
+      expect(await protocol.withdrawable(rrA, ethers.ZeroAddress)).to.equal(ethers.parseEther("2"));        // bad one credited
+    });
+
+    it("withdraw guards: nothing-to-withdraw and zero destination revert; _payout is self-only", async function () {
+      const { protocol, other } = await loadFixture(deployFixture);
+      await expect(protocol.connect(other).withdraw(ethers.ZeroAddress, other.address))
+        .to.be.revertedWithCustomError(protocol, "NothingToWithdraw");
+      await expect(protocol.connect(other).withdraw(ethers.ZeroAddress, ethers.ZeroAddress))
+        .to.be.revertedWithCustomError(protocol, "ZeroAddress");
+      await expect(protocol.connect(other)._payout(ethers.ZeroAddress, other.address, 1))
+        .to.be.revertedWithCustomError(protocol, "Unauthorized");
+    });
+  });
 });

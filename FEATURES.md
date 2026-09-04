@@ -33,7 +33,7 @@ the app.
 
 | Area | Feature | What it adds |
 |---|---|---|
-| §1 | **Permissionless push-release** | After the date, **anyone** can `release()` funds to the fixed recipient — no more "forgot to claim." `releaseMany()` batches many at once; `reject` is tightened to strictly before the date. |
+| §1 | **Permissionless push-release** | After the date, **anyone** can `release()` funds to the fixed recipient — no more "forgot to claim." `releaseMany()` batches many at once; the recipient may `reject` any time before release. An **undeliverable** payout (non-payable recipient, frozen token) is **credited for pull-withdrawal** instead of reverting, so one bad recipient can neither strand its escrow nor revert a batch. |
 | §5 | **In-kind fees + buy-and-burn** | The fee is taken in the **asset being sent** (stablecoin/ETH), not $VEK — users never need to hold $VEK. Fees accrue per-token and are swept to the treasury; $VEK is bought back and burned **off-chain**, giving buy-pressure + deflation without the friction. |
 | §7 | **Fee-exempt assets** | Owner-flagged tokens skip the oracle and fee entirely → **free $VEK-to-$VEK** transfers with zero oracle risk. |
 | §4 | **One-signature sends** | `sendWithPermit` (EIP-2612) — a single signed action instead of approve-then-send; richer events for off-chain reconciliation. |
@@ -50,7 +50,7 @@ the app.
 
 - **$VEK** — fixed **1,000,000,000** supply, no mint function, `ERC20Permit`, burnable. Team/insider allocation vested (1-yr cliff + 3-yr linear, UNCX); liquidity locked 12 months.
 - **Market** — Uniswap v3 VEK/USDT pool.
-- **Security** — CertiK-audited (v1 `audit-1.1.0`: 0 Critical / 0 Major). v2 frozen at tag `audit-2.4.0` for re-audit.
+- **Security** — CertiK-audited (v1 `audit-1.1.0`: 0 Critical / 0 Major). v2 frozen at tag `audit-2.5.0` for re-audit.
 - **Apps** — public dApp at **app.vektes.com**; **Alaru** is the first integrating platform (settles gig-work payouts through Vektes).
 
 ---

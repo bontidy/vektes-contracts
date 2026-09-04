@@ -73,6 +73,8 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         bytes32 txCode;         // User-provided unique code
         bool released;          // Whether funds were pushed to the recipient
         bool rejected;          // Whether recipient rejected before the date (refunded to sender)
+        uint256 usdVolume;      // VEV-05: USD-6 volume this transfer added to the sender's monthly tally
+        uint256 volumePeriod;   // VEV-05: the volume period (block.timestamp/30d) it was counted in
     }
 
     struct FeeTier {
@@ -194,6 +196,16 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     /// @dev Native ETH is treated as 18 decimals for USD conversion
     uint8 private constant NATIVE_DECIMALS = 18;
 
+    /// @notice VEV-04: immutable hard cap on any fee tier. fee = amount * feeBps / 100_000, so 1000 = 1%.
+    ///         `updateFeeTier` rejects any feeBps above this — the owner can never charge more than 1%.
+    uint256 public constant MAX_FEE_BPS = 1000;
+
+    /// @notice VEV-03: pull-based withdrawal credits. When a push settlement (release / reclaim) can't be
+    ///         delivered to a fixed destination (non-payable contract, frozen ERC-20, etc.), the amount is
+    ///         credited here instead of reverting, and the beneficiary pulls it via withdraw() to an address
+    ///         of their choosing. Keyed beneficiary → token (address(0) = native ETH) → amount.
+    mapping(address => mapping(address => uint256)) public withdrawable;
+
     /// @dev EIP-712 type hash for a claim authorization. The claim key signs this over the chosen
     ///      payout address, so the funds can only go where the signature says (anti-front-run).
     bytes32 private constant CLAIM_TYPEHASH =
@@ -235,6 +247,13 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         uint256 amount,         // net refunded to sender (plus its fee is also refunded)
         uint256 rejectedAt
     );
+
+    /// @notice VEV-03: emitted when a push settlement could not be delivered and the amount was credited
+    ///         to the beneficiary's withdrawable balance instead of reverting.
+    event PayoutDeferred(address indexed beneficiary, address indexed token, uint256 amount);
+
+    /// @notice VEV-03: emitted when a beneficiary pulls a previously deferred credit to a chosen address.
+    event Withdrawn(address indexed beneficiary, address indexed token, address to, uint256 amount);
 
     /// @notice Emitted when a sender brings a scheduled transfer's settlement date EARLIER.
     event SettlementDateShortened(
@@ -375,6 +394,11 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     error FunderUnfunded(bytes32 key);
     error AllowanceEnded(bytes32 key);
     error InvalidMaxArrears();
+    error ClaimWindowClosed(uint256 expiry, uint256 currentTime); // VEV-02
+    error InvalidRecipient();                                     // VEV-06 (address(this) as destination)
+    error FeeExceedsCap(uint256 feeBps, uint256 maxBps);          // VEV-04
+    error NothingToWithdraw();                                    // VEV-03 pull
+    error Unauthorized();                                         // VEV-03 self-only _payout
 
     // ═══════════════════════════════════════════════════════════════════
     //                        CONSTRUCTOR
@@ -406,7 +430,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     function send(address token, address to, uint256 amount, bytes32 txCode, uint256 settlementDate)
         external nonReentrant whenNotPaused
     {
-        _send(token, to, amount, txCode, settlementDate, 0);
+        _send(token, to, amount, txCode, settlementDate, type(uint256).max);
     }
 
     /// @notice Same as send, but reverts if the in-kind fee would exceed `maxFee` (in the transfer asset).
@@ -446,6 +470,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     ) internal {
         if (amount == 0) revert ZeroAmount();
         if (to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidRecipient(); // VEV-06
         if (!supportedTokens[token]) revert TokenNotSupported(token);
 
         bytes32 codeKey = keccak256(abi.encodePacked(msg.sender, to, txCode));
@@ -457,7 +482,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
         uint256 received = IERC20(token).balanceOf(address(this)) - balBefore;
 
-        (uint256 net, uint256 fee) = _applyFee(msg.sender, token, received, maxFee);
+        (uint256 net, uint256 fee, uint256 usdValue) = _applyFee(msg.sender, token, received, maxFee);
 
         totalTransfers++;
 
@@ -474,7 +499,9 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
                 createdAt: block.timestamp,
                 txCode: txCode,
                 released: false,
-                rejected: false
+                rejected: false,
+                usdVolume: usdValue,             // VEV-05: reversed on reject if still in-period
+                volumePeriod: _getCurrentMonth()
             });
             emit TransferCreated(codeKey, msg.sender, to, token, net, fee, txCode, settlementDate, block.timestamp);
         } else {
@@ -490,7 +517,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     function sendNative(address to, bytes32 txCode, uint256 settlementDate)
         external payable nonReentrant whenNotPaused
     {
-        _sendNative(to, txCode, settlementDate, 0);
+        _sendNative(to, txCode, settlementDate, type(uint256).max);
     }
 
     /// @notice Same as sendNative, with an in-kind fee slippage cap (0 = no cap). See send().
@@ -503,12 +530,13 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     function _sendNative(address to, bytes32 txCode, uint256 settlementDate, uint256 maxFee) internal {
         if (msg.value == 0) revert ZeroAmount();
         if (to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidRecipient(); // VEV-06
 
         bytes32 codeKey = keccak256(abi.encodePacked(msg.sender, to, txCode));
         if (usedCodes[codeKey]) revert DuplicateTransactionCode(txCode, to);
         usedCodes[codeKey] = true;
 
-        (uint256 net, uint256 fee) = _applyFee(msg.sender, address(0), msg.value, maxFee);
+        (uint256 net, uint256 fee, uint256 usdValue) = _applyFee(msg.sender, address(0), msg.value, maxFee);
 
         totalTransfers++;
 
@@ -524,7 +552,9 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
                 createdAt: block.timestamp,
                 txCode: txCode,
                 released: false,
-                rejected: false
+                rejected: false,
+                usdVolume: usdValue,             // VEV-05
+                volumePeriod: _getCurrentMonth()
             });
             emit TransferCreated(codeKey, msg.sender, to, address(0), net, fee, txCode, settlementDate, block.timestamp);
         } else {
@@ -539,17 +569,20 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     /// @dev Volume is updated for priced tokens even when the current bps is 0, so senders still progress
     ///      through tiers. The fee is a straight percentage of the received asset — no $VEK price is read.
     function _applyFee(address sender, address token, uint256 received, uint256 maxFee)
-        internal returns (uint256 net, uint256 fee)
+        internal returns (uint256 net, uint256 fee, uint256 usdValue)
     {
-        if (feeExempt[token]) return (received, 0);
+        if (feeExempt[token]) return (received, 0, 0);
 
-        uint256 usdValue = _toUsd6(token, received);
+        usdValue = _toUsd6(token, received);
         _updateMonthlyVolume(sender, usdValue);
         uint256 bps = _feeBps(sender);
-        if (bps == 0) return (received, 0);
+        if (bps == 0) return (received, 0, usdValue);
 
         fee = (received * bps) / 100_000;
-        if (maxFee != 0 && fee > maxFee) revert FeeExceedsMax(fee, maxFee);
+        // VEV-04: maxFee is now ALWAYS a strict cap (no "0 == disabled" special case), so a caller can
+        // demand a zero fee and a previewFee()==0 is honored. Internal callers that want no cap pass
+        // type(uint256).max.
+        if (fee > maxFee) revert FeeExceedsMax(fee, maxFee);
         net = received - fee;
     }
 
@@ -560,7 +593,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
         uint256 received = IERC20(token).balanceOf(address(this)) - balBefore;
         uint256 fee;
-        (net, fee) = _applyFee(msg.sender, token, received, 0);
+        (net, fee, ) = _applyFee(msg.sender, token, received, type(uint256).max);
         if (fee > 0) accruedFees[token] += fee;
     }
 
@@ -612,14 +645,63 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         // The transfer is now complete → its fee is earned.
         if (t.fee > 0) accruedFees[t.token] += t.fee;
 
-        if (t.token == address(0)) {
-            (bool ok, ) = payable(t.recipient).call{value: t.amount}("");
-            require(ok, "Native release failed");
-        } else {
-            IERC20(t.token).safeTransfer(t.recipient, t.amount);
-        }
+        // VEV-03/07: deliver to the fixed recipient; if the push can't be delivered (non-payable contract,
+        // frozen token, ...) credit it for pull-withdrawal instead of reverting — so one bad recipient can
+        // neither permanently strand its own escrow nor, inside releaseMany, revert everyone else's release.
+        _deliverOrCredit(t.token, t.recipient, t.amount);
 
         emit TransferReleased(key, t.recipient, msg.sender, t.token, t.amount, block.timestamp);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    //         VEV-03/07: deliver-or-credit (pull fallback) + withdraw
+    // ═══════════════════════════════════════════════════════════════════
+
+    /// @notice Performs the actual outbound transfer. SELF-ONLY: invoked as `this._payout(...)` from
+    ///         within a try/catch, so a failed delivery is caught and credited rather than reverting the
+    ///         whole call. Not `nonReentrant` on purpose — it runs inside an already-guarded entrypoint.
+    function _payout(address token, address to, uint256 amount) external {
+        if (msg.sender != address(this)) revert Unauthorized();
+        if (token == address(0)) {
+            (bool ok, ) = payable(to).call{value: amount}("");
+            require(ok, "native payout failed");
+        } else {
+            IERC20(token).safeTransfer(to, amount);
+        }
+    }
+
+    /// @notice Try to deliver `amount` of `token` to `beneficiary`; on ANY failure (non-payable contract,
+    ///         frozen/blocklisted token, out-of-gas recipient, reentrancy attempt against the held guard),
+    ///         credit it to their withdrawable balance for later pull via withdraw(). Returns true if the
+    ///         push succeeded. Callers must already hold the reentrancy guard.
+    function _deliverOrCredit(address token, address beneficiary, uint256 amount) internal returns (bool) {
+        if (amount == 0) return true;
+        try this._payout(token, beneficiary, amount) {
+            return true;
+        } catch {
+            withdrawable[beneficiary][token] += amount;
+            emit PayoutDeferred(beneficiary, token, amount);
+            return false;
+        }
+    }
+
+    /// @notice VEV-03: pull a previously-deferred credit to an address of your choosing. This is the
+    ///         recovery path when a fixed-destination push could not be delivered — e.g. a recipient
+    ///         contract that can't receive the asset, or a token that froze the original address.
+    /// @param token The credited asset (address(0) = native ETH).
+    /// @param to Where to send it (you choose — need not be the original destination).
+    function withdraw(address token, address to) external nonReentrant {
+        if (to == address(0)) revert ZeroAddress();
+        uint256 amt = withdrawable[msg.sender][token];
+        if (amt == 0) revert NothingToWithdraw();
+        withdrawable[msg.sender][token] = 0; // effects before interaction; a failed `to` reverts and restores the credit
+        if (token == address(0)) {
+            (bool ok, ) = payable(to).call{value: amt}("");
+            require(ok, "native withdraw failed");
+        } else {
+            IERC20(token).safeTransfer(to, amt);
+        }
+        emit Withdrawn(msg.sender, token, to, amt);
     }
 
     /// @notice §1 Recipient declines a pending scheduled transfer at ANY time until it is released; the
@@ -636,15 +718,18 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         if (t.rejected) revert AlreadyRejected(key);
 
         t.rejected = true;
-        // Full unwind: refund net + fee to the sender (the fee was never accrued for a scheduled transfer).
-        uint256 refund = t.amount + t.fee;
 
-        if (t.token == address(0)) {
-            (bool ok, ) = payable(t.sender).call{value: refund}("");
-            require(ok, "Native refund failed");
-        } else {
-            IERC20(t.token).safeTransfer(t.sender, refund);
+        // VEV-05: undo this transfer's contribution to the sender's monthly fee volume, but only while that
+        // volume is still live (same 30-day period, not already reset). Saturating subtraction for safety.
+        if (t.usdVolume > 0 && t.volumePeriod == _getCurrentMonth() && volumeResetMonth[t.sender] == t.volumePeriod) {
+            uint256 v = monthlyVolume[t.sender];
+            monthlyVolume[t.sender] = v > t.usdVolume ? v - t.usdVolume : 0;
         }
+
+        // Full unwind: refund net + fee to the sender (the fee was never accrued for a scheduled transfer).
+        // VEV-03: credit the sender for pull-withdrawal if the push can't be delivered, instead of reverting.
+        uint256 refund = t.amount + t.fee;
+        _deliverOrCredit(t.token, t.sender, refund);
 
         emit TransferRejected(key, t.recipient, t.sender, t.token, t.amount, block.timestamp);
     }
@@ -700,7 +785,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
         uint256 received = IERC20(token).balanceOf(address(this)) - balBefore;
 
-        (uint256 net, uint256 fee) = _applyFee(msg.sender, token, received, 0);
+        (uint256 net, uint256 fee, ) = _applyFee(msg.sender, token, received, type(uint256).max);
         totalTransfers++;
         _storeClaimable(key, token, claimAddr, net, fee, txCode, expiry);
     }
@@ -717,7 +802,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         if (usedCodes[key]) revert DuplicateTransactionCode(txCode, claimAddr);
         usedCodes[key] = true;
 
-        (uint256 net, uint256 fee) = _applyFee(msg.sender, address(0), msg.value, 0);
+        (uint256 net, uint256 fee, ) = _applyFee(msg.sender, address(0), msg.value, type(uint256).max);
         totalTransfers++;
         _storeClaimable(key, address(0), claimAddr, net, fee, txCode, expiry);
     }
@@ -763,12 +848,15 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         bytes calldata signature
     ) external nonReentrant {
         if (payoutTo == address(0)) revert ZeroAddress();
+        if (payoutTo == address(this)) revert InvalidRecipient(); // VEV-06
 
         bytes32 key = keccak256(abi.encodePacked(sender, claimAddr, txCode));
         Claimable storage c = claimables[key];
         if (c.amount == 0) revert ClaimableNotFound(key);
         if (c.claimed) revert AlreadyClaimed(key);
         if (c.reclaimed) revert AlreadyReclaimed(key);
+        // VEV-02: claim window closes at expiry, making claim and sender-reclaim mutually exclusive.
+        if (block.timestamp >= c.expiry) revert ClaimWindowClosed(c.expiry, block.timestamp);
 
         bytes32 structHash = keccak256(abi.encode(CLAIM_TYPEHASH, sender, claimAddr, txCode, payoutTo));
         address signer = ECDSA.recover(_hashTypedDataV4(structHash), signature);
@@ -798,13 +886,8 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
 
         c.reclaimed = true;
         uint256 refund = c.amount + c.fee;
-
-        if (c.token == address(0)) {
-            (bool ok, ) = payable(c.sender).call{value: refund}("");
-            require(ok, "Native reclaim failed");
-        } else {
-            IERC20(c.token).safeTransfer(c.sender, refund);
-        }
+        // VEV-03: credit the sender for pull-withdrawal if the refund push can't be delivered.
+        _deliverOrCredit(c.token, c.sender, refund);
         emit ClaimableReclaimed(key, c.sender, c.token, c.amount, block.timestamp);
     }
 
@@ -880,10 +963,13 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         bytes calldata signature
     ) external nonReentrant {
         if (payoutTo == address(0)) revert ZeroAddress();
+        if (payoutTo == address(this)) revert InvalidRecipient(); // VEV-06
         bytes32 key = keccak256(abi.encodePacked(sender, campaignKey, txCode));
         Campaign storage c = campaigns[key];
         if (c.amountPerClaim == 0) revert CampaignNotFound(key);
         if (c.closed) revert CampaignClosed(key);
+        // VEV-02: claim window closes at expiry, making claim and sender-reclaim mutually exclusive.
+        if (block.timestamp >= c.expiry) revert ClaimWindowClosed(c.expiry, block.timestamp);
         if (c.remaining < c.amountPerClaim) revert CampaignEmpty(key);
         if (campaignClaimed[key][payoutTo]) revert AlreadyClaimedCampaign(key, payoutTo);
 
@@ -909,7 +995,8 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         c.closed = true;
         uint256 refund = c.remaining;
         c.remaining = 0;
-        if (refund > 0) IERC20(c.token).safeTransfer(c.sender, refund);
+        // VEV-03: credit the sender for pull-withdrawal if the refund push can't be delivered (no-op if 0).
+        _deliverOrCredit(c.token, c.sender, refund);
         emit CampaignReclaimed(key, c.sender, c.token, refund);
     }
 
@@ -1022,7 +1109,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
         IERC20(a.token).safeTransferFrom(a.sender, address(this), gross);
         uint256 received = IERC20(a.token).balanceOf(address(this)) - balBefore;
 
-        (uint256 net, uint256 fee) = _applyFee(a.sender, a.token, received, 0);
+        (uint256 net, uint256 fee, ) = _applyFee(a.sender, a.token, received, type(uint256).max);
         if (fee > 0) accruedFees[a.token] += fee;
 
         IERC20(a.token).safeTransfer(a.recipient, net);
@@ -1204,6 +1291,7 @@ contract VektesProtocolV2 is Ownable2Step, ReentrancyGuard, Pausable, EIP712 {
     /// @notice Update a fee tier's volume threshold and rate (units of 0.001%).
     function updateFeeTier(uint256 index, uint256 threshold, uint256 feeBps) external onlyOwner {
         require(index < feeTiers.length, "Invalid tier index");
+        if (feeBps > MAX_FEE_BPS) revert FeeExceedsCap(feeBps, MAX_FEE_BPS); // VEV-04
         feeTiers[index] = FeeTier(threshold, feeBps);
         emit FeeTierUpdated(index, threshold, feeBps);
     }
