@@ -18,8 +18,9 @@ describe("VektesProtocolV2 — invariants (randomized)", function () {
 
     const M = await ethers.getContractFactory("MockERC20");
     const usdc = await M.deploy("USD Coin", "USDC", 6); await usdc.waitForDeployment();
+    const W = await ethers.getContractFactory("MockWETH"); const weth = await W.deploy(); await weth.waitForDeployment();
     const Proto = await ethers.getContractFactory("VektesProtocolV2");
-    const protocol = await Proto.deploy(owner.address); await protocol.waitForDeployment(); // treasury = owner
+    const protocol = await Proto.deploy(owner.address, await weth.getAddress()); await protocol.waitForDeployment(); // treasury = owner
     const Agg = await ethers.getContractFactory("MockV3Aggregator");
     const feed = await Agg.deploy(8, 1_00000000); await feed.waitForDeployment();
     await protocol.setTokenSupport(await usdc.getAddress(), true);
@@ -91,12 +92,12 @@ describe("VektesProtocolV2 — invariants (randomized)", function () {
           transfers.push({ sender, recipient: payout, code });
         } else if (roll < 0.60) {
           const key = ethers.Wallet.createRandom();
-          await protocol.connect(sender).createClaimable(usdcAddr, amt, code, key.address, await FAR());
+          await protocol.connect(sender).createClaimable(usdcAddr, amt, code, key.address, await FAR(), ethers.MaxUint256);
           claimables.push({ sender, key, code });
         } else if (roll < 0.74) {
           const key = ethers.Wallet.createRandom();
           const per = U(randInt(rng, 1, 500));
-          await protocol.connect(sender).createCampaign(usdcAddr, per, amt >= per ? amt : per, key.address, code, await FAR());
+          await protocol.connect(sender).createCampaign(usdcAddr, per, amt >= per ? amt : per, key.address, code, await FAR(), ethers.MaxUint256);
           campaigns.push({ sender, key, code, per });
         } else if (roll < 0.84) {
           // claim an open claimable

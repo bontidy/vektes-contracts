@@ -14,8 +14,12 @@ describe("VektesProtocolV2", function () {
     const vek = await MockToken.deploy("Vektes", "VEK", 18);
     await Promise.all([usdc.waitForDeployment(), vek.waitForDeployment()]);
 
+    const MockWETH = await ethers.getContractFactory("MockWETH");
+    const weth = await MockWETH.deploy();
+    await weth.waitForDeployment();
+
     const Protocol = await ethers.getContractFactory("VektesProtocolV2");
-    const protocol = await Protocol.deploy(treasury.address);
+    const protocol = await Protocol.deploy(treasury.address, await weth.getAddress());
     await protocol.waitForDeployment();
     const P = await protocol.getAddress();
 
@@ -37,7 +41,7 @@ describe("VektesProtocolV2", function () {
     await vek.mint(sender.address, ethers.parseUnits("1000000", 18));
     await vek.connect(sender).approve(P, ethers.MaxUint256);
 
-    return { protocol, P, usdc, vek, owner, sender, recipient, treasury, keeper, other };
+    return { protocol, P, usdc, vek, weth, owner, sender, recipient, treasury, keeper, other };
   }
 
   const U = (n) => ethers.parseUnits(String(n), 6); // USDC helper
@@ -303,7 +307,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
       const claim = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(5000), CODE("L1"), claim.address, expiry);
+      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(5000), CODE("L1"), claim.address, expiry, ethers.MaxUint256);
       expect(await usdc.balanceOf(recipient.address)).to.equal(0);
 
       const sig = await signClaim(claim, protocol, sender.address, claim.address, CODE("L1"), recipient.address);
@@ -317,7 +321,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
       const claim = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(5000), CODE("L2"), claim.address, expiry);
+      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(5000), CODE("L2"), claim.address, expiry, ethers.MaxUint256);
 
       // signature authorizes payout to `recipient`
       const sig = await signClaim(claim, protocol, sender.address, claim.address, CODE("L2"), recipient.address);
@@ -334,7 +338,7 @@ describe("VektesProtocolV2", function () {
       const claim = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
       const before = await usdc.balanceOf(sender.address);
-      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(50000), CODE("L3"), claim.address, expiry);
+      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(50000), CODE("L3"), claim.address, expiry, ethers.MaxUint256);
 
       await expect(protocol.connect(sender).reclaim(claim.address, CODE("L3")))
         .to.be.revertedWithCustomError(protocol, "ExpiryNotReached");
@@ -349,7 +353,7 @@ describe("VektesProtocolV2", function () {
       const usdcAddr = await usdc.getAddress();
       const claim = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createClaimable(usdcAddr, U(50000), CODE("L4"), claim.address, expiry);
+      await protocol.connect(sender).createClaimable(usdcAddr, U(50000), CODE("L4"), claim.address, expiry, ethers.MaxUint256);
       expect(await protocol.accruedFees(usdcAddr)).to.equal(0); // not accrued while pending
 
       const fee = U(50000) * 5n / 100000n;
@@ -367,7 +371,7 @@ describe("VektesProtocolV2", function () {
       const claim = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
       const amt = ethers.parseUnits("100000", 18);
-      await protocol.connect(sender).createClaimable(await vek.getAddress(), amt, CODE("L5"), claim.address, expiry);
+      await protocol.connect(sender).createClaimable(await vek.getAddress(), amt, CODE("L5"), claim.address, expiry, ethers.MaxUint256);
       const sig = await signClaim(claim, protocol, sender.address, claim.address, CODE("L5"), recipient.address);
       await protocol.connect(other).claimTo(sender.address, claim.address, CODE("L5"), recipient.address, sig);
       expect(await vek.balanceOf(recipient.address)).to.equal(amt);
@@ -377,7 +381,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, sender, recipient, other } = await loadFixture(deployFixture);
       const claim = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createClaimableNative(CODE("L6"), claim.address, expiry, { value: ethers.parseEther("1") });
+      await protocol.connect(sender).createClaimableNative(CODE("L6"), claim.address, expiry, ethers.MaxUint256, { value: ethers.parseEther("1") });
       const before = await ethers.provider.getBalance(recipient.address);
       const sig = await signClaim(claim, protocol, sender.address, claim.address, CODE("L6"), recipient.address);
       await protocol.connect(other).claimTo(sender.address, claim.address, CODE("L6"), recipient.address, sig);
@@ -399,7 +403,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient, other, treasury } = await loadFixture(deployFixture);
       const camp = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(3000), camp.address, CODE("C1"), expiry);
+      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(3000), camp.address, CODE("C1"), expiry, ethers.MaxUint256);
 
       let sig = await sign(camp, protocol, sender.address, camp.address, CODE("C1"), recipient.address);
       await protocol.connect(other).claimCampaign(sender.address, camp.address, CODE("C1"), recipient.address, sig);
@@ -417,7 +421,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
       const camp = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(2000), camp.address, CODE("C2"), expiry);
+      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(2000), camp.address, CODE("C2"), expiry, ethers.MaxUint256);
       const sig = await sign(camp, protocol, sender.address, camp.address, CODE("C2"), recipient.address);
       await expect(protocol.connect(other).claimCampaign(sender.address, camp.address, CODE("C2"), other.address, sig))
         .to.be.revertedWithCustomError(protocol, "InvalidSignature");
@@ -427,13 +431,13 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient, other, treasury } = await loadFixture(deployFixture);
       const camp = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(1000), camp.address, CODE("C3"), expiry);
+      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(1000), camp.address, CODE("C3"), expiry, ethers.MaxUint256);
       let sig = await sign(camp, protocol, sender.address, camp.address, CODE("C3"), recipient.address);
       await protocol.connect(other).claimCampaign(sender.address, camp.address, CODE("C3"), recipient.address, sig);
       sig = await sign(camp, protocol, sender.address, camp.address, CODE("C3"), treasury.address);
       await expect(protocol.connect(other).claimCampaign(sender.address, camp.address, CODE("C3"), treasury.address, sig))
         .to.be.revertedWithCustomError(protocol, "CampaignEmpty");
-      await protocol.connect(sender).topUpCampaign(camp.address, CODE("C3"), U(1000));
+      await protocol.connect(sender).topUpCampaign(camp.address, CODE("C3"), U(1000), ethers.MaxUint256);
       await protocol.connect(other).claimCampaign(sender.address, camp.address, CODE("C3"), treasury.address, sig);
       expect(await usdc.balanceOf(treasury.address)).to.equal(U(1000));
     });
@@ -443,7 +447,7 @@ describe("VektesProtocolV2", function () {
       const camp = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
       const before = await usdc.balanceOf(sender.address);
-      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(3000), camp.address, CODE("C4"), expiry);
+      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(3000), camp.address, CODE("C4"), expiry, ethers.MaxUint256);
       await expect(protocol.connect(sender).reclaimCampaign(camp.address, CODE("C4")))
         .to.be.revertedWithCustomError(protocol, "ExpiryNotReached");
       await time.increaseTo(expiry);
@@ -456,7 +460,7 @@ describe("VektesProtocolV2", function () {
       const camp = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
       const per = ethers.parseUnits("1000", 18);
-      await protocol.connect(sender).createCampaign(await vek.getAddress(), per, per * 2n, camp.address, CODE("C5"), expiry);
+      await protocol.connect(sender).createCampaign(await vek.getAddress(), per, per * 2n, camp.address, CODE("C5"), expiry, ethers.MaxUint256);
       const sig = await sign(camp, protocol, sender.address, camp.address, CODE("C5"), recipient.address);
       await protocol.connect(other).claimCampaign(sender.address, camp.address, CODE("C5"), recipient.address, sig);
       expect(await vek.balanceOf(recipient.address)).to.equal(per);
@@ -577,11 +581,11 @@ describe("VektesProtocolV2", function () {
     it("param setters validate + emit; feed can be cleared", async function () {
       const { protocol, usdc, owner, other } = await loadFixture(deployFixture);
       const a = await usdc.getAddress();
-      await expect(protocol.connect(owner).updateFeeTier(9, 1, 1)).to.be.revertedWith("Invalid tier index");
-      await expect(protocol.connect(owner).setTreasury(ethers.ZeroAddress)).to.be.revertedWith("Zero address");
+      await expect(protocol.connect(owner).updateFeeTier(9, 1, 1)).to.be.revertedWithCustomError(protocol, "InvalidTierIndex");
+      await expect(protocol.connect(owner).setTreasury(ethers.ZeroAddress)).to.be.revertedWithCustomError(protocol, "ZeroAddress");
       await expect(protocol.connect(owner).setTreasury(other.address)).to.emit(protocol, "TreasuryUpdated");
       expect(await protocol.treasury()).to.equal(other.address);
-      await expect(protocol.connect(owner).setStalePriceThreshold(a, 0)).to.be.revertedWith("Zero threshold");
+      await expect(protocol.connect(owner).setStalePriceThreshold(a, 0)).to.be.revertedWithCustomError(protocol, "ZeroThreshold");
       await protocol.connect(owner).setStalePriceThreshold(a, 1234);
       expect(await protocol.stalePriceThreshold(a)).to.equal(1234);
       await protocol.connect(owner).setPriceFeed(a, ethers.ZeroAddress, 0); // clear
@@ -616,7 +620,7 @@ describe("VektesProtocolV2", function () {
     it("createClaimable validates expiry + token; claim/reclaim not-found", async function () {
       const { protocol, usdc, sender } = await loadFixture(deployFixture);
       const claim = ethers.Wallet.createRandom();
-      await expect(protocol.connect(sender).createClaimable(await usdc.getAddress(), U(1), CODE("e1"), claim.address, 1))
+      await expect(protocol.connect(sender).createClaimable(await usdc.getAddress(), U(1), CODE("e1"), claim.address, 1, ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "InvalidExpiry");
       await expect(protocol.connect(sender).claimTo(sender.address, claim.address, CODE("nope"), sender.address, "0x"))
         .to.be.revertedWithCustomError(protocol, "ClaimableNotFound");
@@ -629,14 +633,14 @@ describe("VektesProtocolV2", function () {
       const a = await usdc.getAddress();
       const camp = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await expect(protocol.connect(sender).createCampaign(a, 0, U(100), camp.address, CODE("cc1"), expiry))
+      await expect(protocol.connect(sender).createCampaign(a, 0, U(100), camp.address, CODE("cc1"), expiry, ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "InvalidCampaignParams");
-      await expect(protocol.connect(sender).createCampaign(a, U(100), U(50), camp.address, CODE("cc2"), expiry))
+      await expect(protocol.connect(sender).createCampaign(a, U(100), U(50), camp.address, CODE("cc2"), expiry, ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "InvalidCampaignParams"); // pool < perClaim
-      await expect(protocol.connect(sender).topUpCampaign(camp.address, CODE("none"), U(1)))
+      await expect(protocol.connect(sender).topUpCampaign(camp.address, CODE("none"), U(1), ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "CampaignNotFound");
 
-      await protocol.connect(sender).createCampaign(a, U(100), U(100), camp.address, CODE("cc3"), expiry);
+      await protocol.connect(sender).createCampaign(a, U(100), U(100), camp.address, CODE("cc3"), expiry, ethers.MaxUint256);
       await time.increaseTo(expiry);
       await protocol.connect(sender).reclaimCampaign(camp.address, CODE("cc3"));
       await expect(protocol.connect(sender).claimCampaign(sender.address, camp.address, CODE("cc3"), sender.address, "0x"))
@@ -675,8 +679,9 @@ describe("VektesProtocolV2", function () {
       const [owner, sender, recipient] = await ethers.getSigners();
       const P = await ethers.getContractFactory("MockERC20Permit");
       const tok = await P.deploy("Permit USD", "PUSD", 6); await tok.waitForDeployment();
+      const W = await ethers.getContractFactory("MockWETH"); const weth = await W.deploy(); await weth.waitForDeployment();
       const Proto = await ethers.getContractFactory("VektesProtocolV2");
-      const protocol = await Proto.deploy(owner.address); await protocol.waitForDeployment();
+      const protocol = await Proto.deploy(owner.address, await weth.getAddress()); await protocol.waitForDeployment();
       const Agg = await ethers.getContractFactory("MockV3Aggregator");
       const feed = await Agg.deploy(8, 1_00000000); await feed.waitForDeployment();
       const a = await tok.getAddress(), pAddr = await protocol.getAddress();
@@ -724,7 +729,7 @@ describe("VektesProtocolV2", function () {
       await time.increaseTo(t);
       expect(await protocol.isReleasable(sender.address, recipient.address, CODE("v1"))).to.equal(true);
       const camp = ethers.Wallet.createRandom();
-      await protocol.connect(sender).createCampaign(a, U(100), U(200), camp.address, CODE("v2"), (await time.latest()) + 3600);
+      await protocol.connect(sender).createCampaign(a, U(100), U(200), camp.address, CODE("v2"), (await time.latest()) + 3600, ethers.MaxUint256);
       expect(await protocol.hasClaimedCampaign(sender.address, camp.address, CODE("v2"), recipient.address)).to.equal(false);
       expect(await protocol.previewFee(sender.address, ethers.ZeroAddress, ethers.parseEther("1"))).to.equal(0);
     });
@@ -737,7 +742,7 @@ describe("VektesProtocolV2", function () {
 
       const claim = ethers.Wallet.createRandom();
       const exp = (await time.latest()) + 3600;
-      await protocol.connect(sender).createClaimableNative(CODE("cn"), claim.address, exp, { value: ethers.parseEther("1") });
+      await protocol.connect(sender).createClaimableNative(CODE("cn"), claim.address, exp, ethers.MaxUint256, { value: ethers.parseEther("1") });
       await time.increaseTo(exp);
       await expect(protocol.connect(sender).reclaim(claim.address, CODE("cn"))).to.emit(protocol, "ClaimableReclaimed");
     });
@@ -786,7 +791,7 @@ describe("VektesProtocolV2", function () {
       await create(protocol, usdc, sender, recipient); // startTime 0 → now
       expect((await protocol.previewAllowanceClaim(sender.address, recipient.address, CODE("AL")))[0]).to.equal(1);
       const before = await usdc.balanceOf(recipient.address);
-      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL")))
+      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256))
         .to.emit(protocol, "AllowanceClaimed");
       expect((await usdc.balanceOf(recipient.address)) - before).to.equal(U(1000));
       expect((await protocol.getAllowance(sender.address, recipient.address, CODE("AL"))).claimedPeriods).to.equal(1);
@@ -795,11 +800,11 @@ describe("VektesProtocolV2", function () {
     it("unlocks one more period each periodLength (monthly cadence)", async function () {
       const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
       await create(protocol, usdc, sender, recipient);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL")); // period 1 (immediate)
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256); // period 1 (immediate)
       await time.increase(MONTH);
       expect((await protocol.previewAllowanceClaim(sender.address, recipient.address, CODE("AL")))[0]).to.equal(1);
       const before = await usdc.balanceOf(recipient.address);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"));
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256);
       expect((await usdc.balanceOf(recipient.address)) - before).to.equal(U(1000));
       expect((await protocol.getAllowance(sender.address, recipient.address, CODE("AL"))).claimedPeriods).to.equal(2);
     });
@@ -807,8 +812,8 @@ describe("VektesProtocolV2", function () {
     it("cannot claim the same period twice (NothingDue)", async function () {
       const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
       await create(protocol, usdc, sender, recipient);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL")); // immediate period
-      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL")))
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256); // immediate period
+      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "NothingDue");
     });
 
@@ -820,7 +825,7 @@ describe("VektesProtocolV2", function () {
       expect(due).to.equal(3);
       expect(gross).to.equal(U(3000));
       const before = await usdc.balanceOf(recipient.address);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"));
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256);
       expect((await usdc.balanceOf(recipient.address)) - before).to.equal(U(3000));
       expect((await protocol.getAllowance(sender.address, recipient.address, CODE("AL"))).claimedPeriods).to.equal(3);
     });
@@ -829,7 +834,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
       await create(protocol, usdc, sender, recipient);
       await time.increase(MONTH);
-      await expect(protocol.connect(other).claimAllowance(sender.address, recipient.address, CODE("AL")))
+      await expect(protocol.connect(other).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "NotRecipient");
     });
 
@@ -841,7 +846,7 @@ describe("VektesProtocolV2", function () {
       await protocol.connect(other).createAllowance(await usdc.getAddress(), recipient.address, U(1000), MONTH, 0, FAR, 3, CODE("BE"));
       await time.increase(2 * MONTH); // immediate + 2 = 3 owed
       const b0 = await usdc.balanceOf(recipient.address);
-      await protocol.connect(recipient).claimAllowance(other.address, recipient.address, CODE("BE"));
+      await protocol.connect(recipient).claimAllowance(other.address, recipient.address, CODE("BE"), ethers.MaxUint256);
       expect((await usdc.balanceOf(recipient.address)) - b0).to.equal(U(2000)); // 2 of 3 collected
       const a = await protocol.getAllowance(other.address, recipient.address, CODE("BE"));
       expect(a.claimedPeriods).to.equal(2);
@@ -850,7 +855,7 @@ describe("VektesProtocolV2", function () {
       await time.increase(1 * MONTH); // unlocked now 4; owed = period 3 (unpaid) + period 4
       await usdc.mint(other.address, U(5000));
       const b1 = await usdc.balanceOf(recipient.address);
-      await protocol.connect(recipient).claimAllowance(other.address, recipient.address, CODE("BE"));
+      await protocol.connect(recipient).claimAllowance(other.address, recipient.address, CODE("BE"), ethers.MaxUint256);
       expect((await usdc.balanceOf(recipient.address)) - b1).to.equal(U(2000)); // periods 3 & 4
       expect((await protocol.getAllowance(other.address, recipient.address, CODE("BE"))).claimedPeriods).to.equal(4);
     });
@@ -860,14 +865,14 @@ describe("VektesProtocolV2", function () {
       await usdc.connect(other).approve(await protocol.getAddress(), ethers.MaxUint256); // approves, 0 balance
       await protocol.connect(other).createAllowance(await usdc.getAddress(), recipient.address, U(1000), MONTH, 0, FAR, 3, CODE("UF"));
       await time.increase(MONTH); // 2 owed
-      await expect(protocol.connect(recipient).claimAllowance(other.address, recipient.address, CODE("UF")))
+      await expect(protocol.connect(recipient).claimAllowance(other.address, recipient.address, CODE("UF"), ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "FunderUnfunded");
       const a0 = await protocol.getAllowance(other.address, recipient.address, CODE("UF"));
       expect(a0.claimedPeriods).to.equal(0);   // nothing changed
       expect(a0.endTime).to.equal(FAR);        // not frozen — end date unchanged
       // funder recovers → merchant collects, and billing continues (a new period unlocks next cycle)
       await usdc.mint(other.address, U(10000));
-      await protocol.connect(recipient).claimAllowance(other.address, recipient.address, CODE("UF"));
+      await protocol.connect(recipient).claimAllowance(other.address, recipient.address, CODE("UF"), ethers.MaxUint256);
       expect((await protocol.getAllowance(other.address, recipient.address, CODE("UF"))).claimedPeriods).to.equal(2);
       await time.increase(1 * MONTH);
       expect((await protocol.previewAllowanceClaim(other.address, recipient.address, CODE("UF")))[0]).to.equal(1);
@@ -883,7 +888,7 @@ describe("VektesProtocolV2", function () {
       // everything unclaimed is forfeited: preview 0, claim reverts, even after more time passes
       expect((await protocol.previewAllowanceClaim(sender.address, recipient.address, CODE("AL")))[0]).to.equal(0);
       await time.increase(5 * MONTH);
-      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL")))
+      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "AllowanceEnded");
       expect((await protocol.getAllowance(sender.address, recipient.address, CODE("AL"))).cancelled).to.equal(true);
     });
@@ -891,10 +896,10 @@ describe("VektesProtocolV2", function () {
     it("receiver keeps periods claimed BEFORE cancel, loses the unclaimed rest", async function () {
       const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
       await create(protocol, usdc, sender, recipient);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL")); // period 1 (immediate)
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256); // period 1 (immediate)
       await time.increase(3 * MONTH); // periods 2,3,4 unlock, unclaimed
       await protocol.connect(sender).cancelAllowance(recipient.address, CODE("AL")); // forfeits the 3 unclaimed
-      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL")))
+      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("AL"), ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "AllowanceEnded");
       expect(await usdc.balanceOf(recipient.address)).to.equal(U(1000)); // only the pre-cancel claim survives
     });
@@ -915,7 +920,7 @@ describe("VektesProtocolV2", function () {
       await protocol.connect(sender).createAllowance(await usdc.getAddress(), recipient.address, U(1000), MONTH, start, FAR, 3, CODE("FUT"));
       await time.increase(MONTH); // still before start
       expect((await protocol.previewAllowanceClaim(sender.address, recipient.address, CODE("FUT")))[0]).to.equal(0);
-      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("FUT")))
+      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("FUT"), ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "NothingDue");
       await time.increaseTo(start + 5); // just past the specified start
       expect((await protocol.previewAllowanceClaim(sender.address, recipient.address, CODE("FUT")))[0]).to.equal(1);
@@ -939,7 +944,7 @@ describe("VektesProtocolV2", function () {
       expect(due).to.equal(4); // periods at t0, +1m, +2m, +3m(end); capped there
       expect(gross).to.equal(U(4000));
       const before = await usdc.balanceOf(recipient.address);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("END"));
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("END"), ethers.MaxUint256);
       expect((await usdc.balanceOf(recipient.address)) - before).to.equal(U(4000));
       expect((await protocol.previewAllowanceClaim(sender.address, recipient.address, CODE("END")))[0]).to.equal(0); // nothing beyond the end
     });
@@ -992,12 +997,12 @@ describe("VektesProtocolV2", function () {
     it("grace cap: a long-dormant order can't be drained in bulk — R gets at most maxArrears on a windfall", async function () {
       const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
       await protocol.connect(sender).createAllowance(await usdc.getAddress(), recipient.address, U(1000), MONTH, 0, FAR, 3, CODE("Z"));
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("Z")); // P1
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("Z"), ethers.MaxUint256); // P1
       await time.increase(24 * MONTH); // R never attempts for 2 years; periods keep unlocking (25 total)
       // grace cap (3) bounds what's claimable — NOT 24 months of arrears
       expect((await protocol.previewAllowanceClaim(sender.address, recipient.address, CODE("Z")))[0]).to.equal(3);
       const before = await usdc.balanceOf(recipient.address);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("Z"));
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("Z"), ethers.MaxUint256);
       expect((await usdc.balanceOf(recipient.address)) - before).to.equal(U(3000)); // 3 months, not 25
       // counter jumps past the 21 lapsed periods
       expect((await protocol.getAllowance(sender.address, recipient.address, CODE("Z"))).claimedPeriods).to.equal(25n);
@@ -1011,7 +1016,7 @@ describe("VektesProtocolV2", function () {
       await time.increase(2 * MONTH); // 3 periods unlocked (P1 immediate, P2, P3), none claimed
       expect((await protocol.previewAllowanceClaim(sender.address, recipient.address, CODE("S1")))[0]).to.equal(1); // only the newest
       const before = await usdc.balanceOf(recipient.address);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("S1"));
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("S1"), ethers.MaxUint256);
       expect((await usdc.balanceOf(recipient.address)) - before).to.equal(U(1000)); // 1 month; P1 & P2 lapsed
       expect((await protocol.getAllowance(sender.address, recipient.address, CODE("S1"))).claimedPeriods).to.equal(3n);
     });
@@ -1020,7 +1025,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
       await protocol.connect(sender).createAllowance(await usdc.getAddress(), recipient.address, U(50000), MONTH, 0, FAR, 3, CODE("FEE"));
       const before = await usdc.balanceOf(recipient.address);
-      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("FEE")); // immediate first pull
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("FEE"), ethers.MaxUint256); // immediate first pull
       const fee = (U(50000) * 5n) / 100000n; // tier 1 (0.005%) = 2.5 USDC
       expect((await usdc.balanceOf(recipient.address)) - before).to.equal(U(50000) - fee);
       expect(await protocol.accruedFees(await usdc.getAddress())).to.equal(fee);
@@ -1048,7 +1053,7 @@ describe("VektesProtocolV2", function () {
 
     it("claim on a non-existent allowance reverts", async function () {
       const { protocol, sender, recipient } = await loadFixture(deployFixture);
-      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("nope")))
+      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("nope"), ethers.MaxUint256))
         .to.be.revertedWithCustomError(protocol, "AllowanceNotFound");
     });
   });
@@ -1086,7 +1091,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
       const claim = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(5000), CODE("W1"), claim.address, expiry);
+      await protocol.connect(sender).createClaimable(await usdc.getAddress(), U(5000), CODE("W1"), claim.address, expiry, ethers.MaxUint256);
       await time.increaseTo(expiry); // window is now closed
       const sig = await signClaim(claim, protocol, sender.address, claim.address, CODE("W1"), recipient.address);
       await expect(protocol.connect(other).claimTo(sender.address, claim.address, CODE("W1"), recipient.address, sig))
@@ -1099,7 +1104,7 @@ describe("VektesProtocolV2", function () {
       const { protocol, usdc, sender, recipient, other } = await loadFixture(deployFixture);
       const camp = ethers.Wallet.createRandom();
       const expiry = (await time.latest()) + 3600;
-      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(3000), camp.address, CODE("W2"), expiry);
+      await protocol.connect(sender).createCampaign(await usdc.getAddress(), U(1000), U(3000), camp.address, CODE("W2"), expiry, ethers.MaxUint256);
       await time.increaseTo(expiry);
       const sig = await signClaim(camp, protocol, sender.address, camp.address, CODE("W2"), recipient.address);
       await expect(protocol.connect(other).claimCampaign(sender.address, camp.address, CODE("W2"), recipient.address, sig))
@@ -1164,26 +1169,21 @@ describe("VektesProtocolV2", function () {
       return rr;
     }
 
-    it("a native release to a non-receivable contract credits instead of reverting; recipient withdraws", async function () {
-      const { protocol, sender, keeper, other } = await loadFixture(deployFixture);
-      const P = await protocol.getAddress();
+    it("a native release to a non-receivable contract is wrapped to WETH and delivered (VEV-03)", async function () {
+      const { protocol, weth, sender, keeper } = await loadFixture(deployFixture);
       const rr = await deployRR(); const rrA = await rr.getAddress();
       const t = (await time.latest()) + 3600;
       await protocol.connect(sender)["sendNative(address,bytes32,uint256)"](rrA, CODE("D1"), t, { value: ethers.parseEther("1") });
       await time.increaseTo(t);
-      // release does NOT revert — the undeliverable push is credited
+      // release does NOT revert; the un-pushable ETH is wrapped and delivered to the recipient as WETH
       await expect(protocol.connect(keeper).release(sender.address, rrA, CODE("D1")))
-        .to.emit(protocol, "PayoutDeferred").withArgs(rrA, ethers.ZeroAddress, ethers.parseEther("1"));
-      expect(await protocol.withdrawable(rrA, ethers.ZeroAddress)).to.equal(ethers.parseEther("1"));
-      // the beneficiary pulls the credit out to an address that CAN receive
-      const before = await ethers.provider.getBalance(other.address);
-      await rr.pull(P, ethers.ZeroAddress, other.address);
-      expect(await ethers.provider.getBalance(other.address)).to.equal(before + ethers.parseEther("1"));
-      expect(await protocol.withdrawable(rrA, ethers.ZeroAddress)).to.equal(0);
+        .to.emit(protocol, "PayoutWrapped").withArgs(rrA, ethers.parseEther("1"));
+      expect(await weth.balanceOf(rrA)).to.equal(ethers.parseEther("1"));           // delivered as WETH
+      expect(await protocol.withdrawable(rrA, ethers.ZeroAddress)).to.equal(0);      // nothing stranded, no pull needed
     });
 
-    it("releaseMany with one undeliverable entry does not revert the whole batch (VEV-07)", async function () {
-      const { protocol, sender, recipient, keeper } = await loadFixture(deployFixture);
+    it("releaseMany with one undeliverable entry does not revert; bad entry delivered as WETH (VEV-07)", async function () {
+      const { protocol, weth, sender, recipient, keeper } = await loadFixture(deployFixture);
       const rr = await deployRR(); const rrA = await rr.getAddress();
       const t = (await time.latest()) + 3600;
       const good = await ethers.provider.getBalance(recipient.address);
@@ -1193,8 +1193,30 @@ describe("VektesProtocolV2", function () {
       await expect(protocol.connect(keeper).releaseMany(
         [sender.address, sender.address], [recipient.address, rrA], [CODE("B1"), CODE("B2")]
       )).to.not.be.reverted;
-      expect(await ethers.provider.getBalance(recipient.address)).to.equal(good + ethers.parseEther("1")); // good one delivered
-      expect(await protocol.withdrawable(rrA, ethers.ZeroAddress)).to.equal(ethers.parseEther("2"));        // bad one credited
+      expect(await ethers.provider.getBalance(recipient.address)).to.equal(good + ethers.parseEther("1")); // EOA got ETH
+      expect(await weth.balanceOf(rrA)).to.equal(ethers.parseEther("2"));                                  // contract got WETH
+    });
+
+    it("a blocklisted ERC-20 recipient is credited and can withdraw to a fresh address (VEV-03)", async function () {
+      const { protocol, owner, sender, recipient, keeper, other } = await loadFixture(deployFixture);
+      const B = await ethers.getContractFactory("MockBlocklistERC20");
+      const tok = await B.deploy("Blk", "BLK", 6); await tok.waitForDeployment();
+      const a = await tok.getAddress();
+      await tok.mint(sender.address, U(10000));
+      await tok.connect(sender).approve(await protocol.getAddress(), ethers.MaxUint256);
+      await protocol.connect(owner).setTokenSupport(a, true);
+      await protocol.connect(owner).setFeeExempt(a, true); // skip oracle for the test
+      const t = (await time.latest()) + 3600;
+      await protocol.connect(sender)["send(address,address,uint256,bytes32,uint256,uint256)"](a, recipient.address, U(1000), CODE("BL1"), t, ethers.MaxUint256);
+      await tok.setBlocked(recipient.address, true); // token freezes the recipient before release
+      await time.increaseTo(t);
+      await expect(protocol.connect(keeper).release(sender.address, recipient.address, CODE("BL1")))
+        .to.emit(protocol, "PayoutDeferred").withArgs(recipient.address, a, U(1000));
+      expect(await protocol.withdrawable(recipient.address, a)).to.equal(U(1000));
+      // recipient recovers to a non-blocklisted address it controls
+      await protocol.connect(recipient).withdraw(a, other.address);
+      expect(await tok.balanceOf(other.address)).to.equal(U(1000));
+      expect(await protocol.withdrawable(recipient.address, a)).to.equal(0);
     });
 
     it("withdraw guards: nothing-to-withdraw and zero destination revert; _payout is self-only", async function () {
@@ -1205,6 +1227,40 @@ describe("VektesProtocolV2", function () {
         .to.be.revertedWithCustomError(protocol, "ZeroAddress");
       await expect(protocol.connect(other)._payout(ethers.ZeroAddress, other.address, 1))
         .to.be.revertedWithCustomError(protocol, "Unauthorized");
+    });
+  });
+
+  describe("CertiK VEV-04 (follow-up): creation/funding paths honor a caller maxFee", function () {
+    const rand = () => ethers.Wallet.createRandom().address;
+    const MONTH = 30 * 24 * 60 * 60, FAR = 4102444800;
+
+    it("createClaimable / createCampaign reject when the fee would exceed maxFee (0)", async function () {
+      const { protocol, usdc, sender } = await loadFixture(deployFixture);
+      const a = await usdc.getAddress(); const exp = (await time.latest()) + 3600;
+      await expect(protocol.connect(sender).createClaimable(a, U(50000), CODE("Q1"), rand(), exp, 0))
+        .to.be.revertedWithCustomError(protocol, "FeeExceedsMax");
+      await expect(protocol.connect(sender).createCampaign(a, U(1000), U(50000), rand(), CODE("Q2"), exp, 0))
+        .to.be.revertedWithCustomError(protocol, "FeeExceedsMax");
+      // a cap that covers the ~2.5 USDC fee passes
+      await protocol.connect(sender).createClaimable(a, U(50000), CODE("Q3"), rand(), exp, U(10));
+    });
+
+    it("createClaimableNative, topUpCampaign and claimAllowance honor maxFee", async function () {
+      const { protocol, usdc, sender, recipient } = await loadFixture(deployFixture);
+      const a = await usdc.getAddress(); const exp = (await time.latest()) + 3600;
+      // native $12k → tier-1 fee; maxFee=0 rejects
+      await expect(protocol.connect(sender).createClaimableNative(CODE("Q4"), rand(), exp, 0, { value: ethers.parseEther("6") }))
+        .to.be.revertedWithCustomError(protocol, "FeeExceedsMax");
+      // topUpCampaign: fund a campaign, then a $50k top-up with maxFee=0 rejects
+      const camp = ethers.Wallet.createRandom();
+      await protocol.connect(sender).createCampaign(a, U(1000), U(3000), camp.address, CODE("Q5"), exp, ethers.MaxUint256);
+      await expect(protocol.connect(sender).topUpCampaign(camp.address, CODE("Q5"), U(50000), 0))
+        .to.be.revertedWithCustomError(protocol, "FeeExceedsMax");
+      // claimAllowance: a $50k/period allowance claimed with maxFee=0 rejects; a real cap passes
+      await protocol.connect(sender).createAllowance(a, recipient.address, U(50000), MONTH, 0, FAR, 3, CODE("Q6"));
+      await expect(protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("Q6"), 0))
+        .to.be.revertedWithCustomError(protocol, "FeeExceedsMax");
+      await protocol.connect(recipient).claimAllowance(sender.address, recipient.address, CODE("Q6"), U(10));
     });
   });
 });

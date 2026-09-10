@@ -31,9 +31,13 @@ async function main() {
     throw new Error("Set TREASURY_ADDRESS to the fee-sweep/owner address (the 2-of-3 Safe on mainnet).");
   }
 
+  // Canonical WETH for the native deliver-or-credit fallback (VEV-03). Defaults to mainnet WETH.
+  const wethAddr = process.env.WETH_ADDRESS || "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
+  if (!ethers.isAddress(wethAddr)) throw new Error("WETH_ADDRESS is not a valid address.");
+
   // ── Deploy the Protocol ──────────────────────────────────────────────
   const Protocol = await ethers.getContractFactory("VektesProtocolV2");
-  const protocol = await Protocol.deploy(treasuryAddr);
+  const protocol = await Protocol.deploy(treasuryAddr, wethAddr);
   await protocol.waitForDeployment();
   const protocolAddress = await protocol.getAddress();
   console.log("\nVektesProtocolV2 deployed to:", protocolAddress);

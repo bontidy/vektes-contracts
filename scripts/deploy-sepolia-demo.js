@@ -22,12 +22,15 @@ async function main() {
   console.log("Deployer:", deployer.address);
   console.log("Balance :", ethers.formatEther(await ethers.provider.getBalance(deployer.address)), "ETH\n");
 
-  // 1) Protocol (treasury = deployer on testnet)
+  // 1) WETH for the native deliver-or-credit fallback (VEV-03). Use Sepolia's canonical WETH.
+  const WETH = process.env.WETH_ADDRESS || "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14";
+
+  // 2) Protocol (treasury = deployer on testnet)
   const Protocol = await ethers.getContractFactory("VektesProtocolV2");
-  const protocol = await Protocol.deploy(deployer.address);
+  const protocol = await Protocol.deploy(deployer.address, WETH);
   await protocol.waitForDeployment();
   const P = await protocol.getAddress();
-  console.log("VektesProtocolV2 :", P);
+  console.log("VektesProtocolV2 :", P, "\nWETH            :", WETH);
 
   // 2) Open-mint mock stablecoins (anyone can mint(you, amount) for test funds)
   const Mock = await ethers.getContractFactory("MockERC20");
