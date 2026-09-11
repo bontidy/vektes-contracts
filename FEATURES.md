@@ -4,7 +4,7 @@ Vektes is a neutral, on-chain **settlement primitive** for final, scheduled, ded
 Ethereum. Platforms embed it to settle real payments with finality; end users can also use it directly via
 the app.
 
-**Status legend:** 🟢 **Live** (v1, Ethereum mainnet) · 🔵 **v2** (built + tested, pending CertiK re-audit & deploy)
+**Status legend:** 🟢 **Live** (Ethereum mainnet) · v1 `0xd055…E8B7` (live, draining) · **v2 `0x1340…Ad34` — CertiK-audited (`audit-2.6.0`, final 2026-09-11), deployed 2026-09-11**
 
 ---
 
@@ -29,7 +29,7 @@ the app.
 
 ---
 
-## New & improved in v2 — 🔵 built + tested (pending audit + deploy)
+## New & improved in v2 — 🟢 live on mainnet (CertiK-audited, deployed 2026-09-11)
 
 | Area | Feature | What it adds |
 |---|---|---|
@@ -50,7 +50,7 @@ the app.
 
 - **$VEK** — fixed **1,000,000,000** supply, no mint function, `ERC20Permit`, burnable. Team/insider allocation vested (1-yr cliff + 3-yr linear, UNCX); liquidity locked 12 months.
 - **Market** — Uniswap v3 VEK/USDT pool.
-- **Security** — CertiK-audited (v1 `audit-1.1.0`: 0 Critical / 0 Major). v2 frozen at tag `audit-2.6.0` for re-audit.
+- **Security** — CertiK-audited: v1 `audit-1.1.0` (0 Critical / 0 Major, 2026-07-30) and v2 `audit-2.6.0` (0 Critical / 0 Major, 6 Resolved / 1 Acknowledged, final 2026-09-11).
 - **Apps** — public dApp at **app.vektes.com**; **Alaru** is the first integrating platform (settles gig-work payouts through Vektes).
 
 ---

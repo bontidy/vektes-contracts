@@ -12,6 +12,21 @@ External audit reports are **public** — link each one here and keep the status
 | Firm | Scope | Audited commit / tag | Date | Report | Status |
 |---|---|---|---|---|---|
 | **CertiK** | `VektesProtocol`, `VektesToken`, `VektesVesting` | `audit-1.1.0` | 2026-07-30 | [Final](https://skyharbor.certik.com/shared-report/d03cb7fb-cc0a-4903-b60c-77cc6efec458) | ✅ Final — 7 Resolved / 3 Acknowledged |
+| **CertiK** | `VektesProtocolV2` (re-audit) | `audit-2.6.0` (`efa8e94`) | 2026-09-11 | Final — public Skyharbor link to follow | ✅ Final — 6 Resolved / 1 Acknowledged (0 Critical / 0 Major) |
+
+**CertiK v2 final result (2026-09-11):** 7 findings — 0 Critical, 1 Major, 4 Medium, 1 Minor,
+1 Centralization; **6 Resolved, 1 Acknowledged, 0 Declined, 0 Partially Resolved**. Preliminary
+comments 2026-09-04, re-review 2026-09-09, final 2026-09-11. Dispositions:
+
+| ID | Sev | Finding | Resolution | CertiK final |
+|---|---|---|---|---|
+| VEV-02 | Major | Claim / campaign keys stayed valid after expiry, racing sender reclaim | `claimTo`/`claimCampaign` revert once `block.timestamp >= expiry`; claim and reclaim windows are mutually exclusive | ✅ Resolved |
+| VEV-03 | Med | Fixed-destination push settlement could permanently lock an escrow | Deliver-or-credit: un-pushable native ETH is wrapped to WETH and delivered; an undeliverable ERC-20 is credited and pulled via `withdraw(token, to)`; `address(this)` rejected. Contract beneficiaries must be able to hold WETH or call `withdraw` (integration requirement) | ✅ Resolved |
+| VEV-04 | Med | Uncapped fee tiers; `maxFee = 0` meant "no cap"; five entrypoints had no caller cap | Immutable `MAX_FEE_BPS = 1000` (1%) enforced in `updateFeeTier`; `maxFee` is a strict cap on every fee-bearing entrypoint | ✅ Resolved |
+| VEV-05 | Med | Rejected scheduled transfers still counted toward monthly fee volume | Each transfer stores its USD volume + period; `reject` reverses it once within the active period | ✅ Resolved |
+| VEV-06 | Med | Protocol could be named as recipient / payout address, stranding funds | `address(this)` rejected in `_send`, `_sendNative`, `claimTo`, `claimCampaign` | ✅ Resolved |
+| VEV-07 | Minor | One undeliverable payout reverted a whole `releaseMany` batch | Deliver-or-credit isolates each entry; a bad recipient is credited, the batch continues | ✅ Resolved |
+| VEV-01 | Cent | Owner privileges (fees, tiers, token support, feeds, pause; no upgrade/mint/rescue/redirect power) | Privileges on the 2-of-3 Safe; Timelock / DAO deferred by decision (as v1 VEK-02) | 🟡 Acknowledged |
 
 **CertiK final result (2026-07-30):** 10 findings — 0 Critical, 0 Major, 2 Centralization, 3 Medium,
 3 Minor, 2 Informational; **7 Resolved, 3 Acknowledged, 0 Declined**. All code findings

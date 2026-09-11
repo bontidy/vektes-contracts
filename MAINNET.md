@@ -1,7 +1,9 @@
 # Vektes Protocol — Ethereum Mainnet Deployment
 
-Deployed **2026-07-31** from the CertiK-audited `audit-1.1.0` code (final report: 0 Critical/Major,
-7 Resolved / 3 Acknowledged). Same source + compiler settings as the audited build.
+v1 deployed **2026-07-31** from the CertiK-audited `audit-1.1.0` code (final report: 0 Critical/Major,
+7 Resolved / 3 Acknowledged). **v2 deployed 2026-09-11** from the CertiK-audited `audit-2.6.0` code
+(final report 2026-09-11: 0 Critical/Major, 6 Resolved / 1 Acknowledged). Same source + compiler settings
+as the audited builds; both protocol contracts are Etherscan "exact match" verified.
 
 ## Contracts (Ethereum mainnet, chainId 1)
 
@@ -9,14 +11,22 @@ Deployed **2026-07-31** from the CertiK-audited `audit-1.1.0` code (final report
 |---|---|---|
 | **VEK Token** | `0xb4fa28e9dBA552dF8a55579Bc9494f0F7486d215` | [verified](https://etherscan.io/address/0xb4fa28e9dBA552dF8a55579Bc9494f0F7486d215#code) |
 | **Vesting** | `0xcC77f6D5A6669DFf68d111D5caDf87a71d6568dc` | [verified](https://etherscan.io/address/0xcC77f6D5A6669DFf68d111D5caDf87a71d6568dc#code) |
-| **Protocol** | `0xd0554A67EB0438a28A31adFc8D4CfBb4ec50E8B7` | [verified](https://etherscan.io/address/0xd0554A67EB0438a28A31adFc8D4CfBb4ec50E8B7#code) |
+| **Protocol v2** (`VektesProtocolV2`, `audit-2.6.0`) — **current** | `0x1340cf73cbF9d62eDfC7ECCea49aCdbA420EAd34` | [verified](https://etherscan.io/address/0x1340cf73cbF9d62eDfC7ECCea49aCdbA420EAd34#code) |
+| **Protocol v1** (`VektesProtocol`, `audit-1.1.0`) — live, immutable, draining | `0xd0554A67EB0438a28A31adFc8D4CfBb4ec50E8B7` | [verified](https://etherscan.io/address/0xd0554A67EB0438a28A31adFc8D4CfBb4ec50E8B7#code) |
+
+v2 is a **standalone** contract: it shares no state with v1 and there is no migration. Transfers already
+scheduled on v1 are claimed on v1; new integrations should use v2. Constructor args (for verification):
+treasury `0xBdCDb466c70E21A985E7eA02Be6E838aD5c00207`, WETH `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`.
 
 ## Governance
 
 - **Owner:** Gnosis Safe **2-of-3** multisig `0xBdCDb466c70E21A985E7eA02Be6E838aD5c00207`
   (signers `0x72780cEd…2D2111c`, `0x583226F5…13Ed19CD`, `0xAE9a0F44…2AF99f6c3`).
 - Handoff via `Ownable2Step` (deployer → Safe transfer, Safe accepts). Verify with
-  `npm run verify-accept-mainnet`.
+  `npm run verify-accept-mainnet` (v1) / `npm run accept:v2` (v2).
+- **v2 handoff status (2026-09-11):** `transferOwnership(Safe)` executed from the throwaway deployer
+  `0x6e5BF48A…814b8` (tx `0xc94cbb82…fcb3f`); `pendingOwner` = the Safe. **The Safe's
+  `acceptOwnership()` (2-of-3) is the remaining step** — until then the throwaway key is still `owner()`.
 - **Pending pre-mainnet-hardening (CertiK VEK-02):** a ~48h Timelock + public signer/timelock
   disclosure. The 2-of-3 Safe satisfies the "≥⅔ multisig" part.
 
@@ -26,7 +36,12 @@ Deployed **2026-07-31** from the CertiK-audited `audit-1.1.0` code (final report
   and no `$VEK` price oracle is required. Paid tiers (0.005 / 0.01 / 0.02%) can be restored later by
   the Safe via `updateFeeTier`, once a `$VEK/USD` feed exists.
 - **Supported assets at launch:** native **ETH**, **USDC**, **USDT** (Chainlink USD feeds wired;
-  ETH/USD staleness 7200s, stablecoins 90000s). Additional tokens need `setTokenSupport` + a feed.
+  ETH/USD staleness 3600s on v1 / 7200s on v2, stablecoins 90000s). Additional tokens need
+  `setTokenSupport` + a feed.
+- **v2 launch configuration (2026-09-11):** all four fee tiers **0 bps** (`FREE_LAUNCH`); USDC + USDT
+  supported with their Chainlink feeds; **$VEK supported and fee-exempt** (free VEK-to-VEK, no oracle on
+  that path); `MAX_FEE_BPS` = 1000 (immutable 1% ceiling); WETH fallback wired to canonical WETH.
+  In-kind fees and buy-and-burn stay dormant until the Safe enables a tier.
 - **Token supply:** fixed 1,000,000,000 VEK, minted once to the Safe (no mint function). Distribution
   is executed *from* the Safe — fund vesting, seed liquidity, etc. — and is on-chain / verifiable.
 

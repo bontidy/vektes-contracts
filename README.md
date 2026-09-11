@@ -3,7 +3,7 @@
 [![tests](https://github.com/bontidy/vektes-contracts/actions/workflows/test.yml/badge.svg)](https://github.com/bontidy/vektes-contracts/actions/workflows/test.yml)
 [![coverage](https://img.shields.io/badge/coverage-~98%25-brightgreen)](#security)
 [![v1 audit](https://img.shields.io/badge/v1%20audit-CertiK%200%20crit%20%2F%200%20major-1f6feb)](SECURITY.md#audits)
-[![v2 audit](https://img.shields.io/badge/v2%20audit-pending%20re--audit-orange)](SECURITY.md#audits)
+[![v2 audit](https://img.shields.io/badge/v2%20audit-CertiK%200%20crit%20%2F%200%20major-1f6feb)](SECURITY.md#audits)
 [![testnet](https://img.shields.io/badge/testnet-Sepolia%20live-8250df)](TESTNET.md)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Solidity](https://img.shields.io/badge/solidity-0.8.28-363636)](hardhat.config.js)
@@ -16,14 +16,14 @@ impossible), **settlement scheduling** (hold funds until a chosen date), **sende
 **recipient rejection** of pending transfers. Platforms embed it to settle real payments with finality;
 end users can also use it directly.
 
-**📋 [FEATURES.md](FEATURES.md)** — the full, current feature list (what's live in v1 and what's coming in v2).
+**📋 [FEATURES.md](FEATURES.md)** — the full, current feature list.
 
 ## Versions
 
 | Version | Contract | Status |
 |---|---|---|
-| **v1** | `VektesProtocol.sol` | **Live on Ethereum mainnet.** CertiK-audited (0 Critical / 0 Major). |
-| **v2** | `VektesProtocolV2.sol` | **Built + tested; pending CertiK re-audit.** A new, standalone deployment — v1 stays live and immutable; there is no shared state or migration. **Live on Sepolia for testing → [TESTNET.md](TESTNET.md).** |
+| **v2** — current | `VektesProtocolV2.sol` | **Live on Ethereum mainnet** at [`0x1340cf73cbF9d62eDfC7ECCea49aCdbA420EAd34`](https://etherscan.io/address/0x1340cf73cbF9d62eDfC7ECCea49aCdbA420EAd34#code) (deployed 2026-09-11). CertiK-audited at tag `audit-2.6.0` (0 Critical / 0 Major, final 2026-09-11). Standalone — no shared state or migration with v1. Also on Sepolia → [TESTNET.md](TESTNET.md). |
+| **v1** — legacy | `VektesProtocol.sol` | **Live on Ethereum mainnet** at `0xd0554A67…E8B7`, immutable, draining. CertiK-audited (0 Critical / 0 Major). No new integrations. |
 
 The `$VEK` token and vesting are unchanged across versions (no token migration).
 
@@ -127,8 +127,8 @@ plus native ETH via `sendNative`.
 - Two-step ownership (`Ownable2Step`), owned by a 2-of-3 Gnosis Safe. Custom errors for gas efficiency.
 
 See [`SECURITY.md`](SECURITY.md) for the threat model, static-analysis triage, and the
-[**Audits**](SECURITY.md#audits) table. **Status: v1 CertiK-audited (0 Critical / 0 Major); v2 pending
-re-audit — treat v2 as unaudited until the report is published.**
+[**Audits**](SECURITY.md#audits) table. **Status: v1 and v2 both CertiK-audited (0 Critical / 0 Major);
+v2 final report 2026-09-11 (tag `audit-2.6.0`).**
 
 ## Deployment order
 
