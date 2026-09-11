@@ -24,9 +24,10 @@ treasury `0xBdCDb466c70E21A985E7eA02Be6E838aD5c00207`, WETH `0xC02aaA39b223FE8D0
   (signers `0x72780cEd…2D2111c`, `0x583226F5…13Ed19CD`, `0xAE9a0F44…2AF99f6c3`).
 - Handoff via `Ownable2Step` (deployer → Safe transfer, Safe accepts). Verify with
   `npm run verify-accept-mainnet` (v1) / `npm run accept:v2` (v2).
-- **v2 handoff status (2026-09-11):** `transferOwnership(Safe)` executed from the throwaway deployer
-  `0x6e5BF48A…814b8` (tx `0xc94cbb82…fcb3f`); `pendingOwner` = the Safe. **The Safe's
-  `acceptOwnership()` (2-of-3) is the remaining step** — until then the throwaway key is still `owner()`.
+- **v2 handoff complete (2026-09-11):** deployed from a throwaway key `0x6e5BF48A…814b8`,
+  `transferOwnership(Safe)` (tx `0xc94cbb82…fcb3f`), then the Safe executed `acceptOwnership()` (2-of-3).
+  `owner()` = the Safe, `pendingOwner()` = none (`npm run accept:v2` → HANDOFF COMPLETE). The throwaway
+  key was destroyed after its dust was swept.
 - **Pending pre-mainnet-hardening (CertiK VEK-02):** a ~48h Timelock + public signer/timelock
   disclosure. The 2-of-3 Safe satisfies the "≥⅔ multisig" part.
 
