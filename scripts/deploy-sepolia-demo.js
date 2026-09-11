@@ -66,7 +66,7 @@ async function main() {
   fs.writeFileSync("deployment-sepolia.json", JSON.stringify(out, null, 2));
   console.log("Saved deployment-sepolia.json");
   console.log("\nVerify:");
-  console.log(`  npx hardhat verify --network sepolia ${P} ${deployer.address}`);
+  console.log(`  npx hardhat verify --network sepolia ${P} ${deployer.address} ${WETH}`);
   console.log(`  npx hardhat verify --network sepolia ${USDC} "Vektes Test USDC" tUSDC 6`);
   console.log(`  npx hardhat verify --network sepolia ${USDT} "Vektes Test USDT" tUSDT 6`);
 }

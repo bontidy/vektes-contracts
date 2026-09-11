@@ -33,9 +33,11 @@ console.log("  3. Deploy (fee-free launch, reuses existing $VEK + Safe treasury)
 console.log("       TREASURY_ADDRESS=<SAFE> \\");
 console.log("       VEK_TOKEN=0xb4fa28e9dBA552dF8a55579Bc9494f0F7486d215 \\");
 console.log("       SUPPORT_STABLES=1 FREE_LAUNCH=1 \\");
+console.log("       WETH_ADDRESS=0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 \\");
 console.log("       npx hardhat run scripts/deploy-v2.js --network mainnet");
-console.log("  4. Verify on Etherscan:  npm run verify -- --network mainnet <V2_ADDRESS> <SAFE>");
+console.log("  4. Verify on Etherscan (constructor = treasury, weth):");
+console.log("       npm run verify -- --network mainnet <V2_ADDRESS> <SAFE> 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 console.log("  5. Hand ownership to the Safe:  node scripts/transfer-ownership-v2.js");
 console.log("  6. Safe executes acceptOwnership() (2-of-3), then:  node scripts/verify-accept-v2.js");
 console.log("  7. Delete .env.deployer (the throwaway key is done).\n");
-console.log("Deploy from a fresh throwaway key, then hand ownership to the Safe (Ownable2Step).");
+console.log("See DEPLOY-V2-RUNBOOK.md for the full sequence + prerequisites.");

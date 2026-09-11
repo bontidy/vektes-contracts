@@ -4,12 +4,15 @@
 // unchanged — nothing about the token or holders changes. This script deploys the new Protocol,
 // configures assets/feeds, flags $VEK fee-exempt (§7), and (by default) launches fee-free.
 //
-// It intentionally does NOT transfer ownership — run scripts/transfer-ownership.js afterward, then
-// have the Safe accept (verify with verify-accept-mainnet.js). Keeps the risky handoff a separate,
+// It intentionally does NOT transfer ownership — run scripts/transfer-ownership-v2.js afterward, then
+// have the Safe accept (verify with verify-accept-v2.js). Keeps the risky handoff a separate,
 // reviewed step.
 //
 // Env:
 //   TREASURY_ADDRESS   (required) — fee-sweep destination + eventual owner (the 2-of-3 Safe on mainnet)
+//   WETH_ADDRESS       (optional) — canonical WETH for the native deliver-or-credit fallback (VEV-03).
+//                                   Defaults to MAINNET WETH 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 —
+//                                   always set it explicitly on any other chain.
 //   VEK_TOKEN          (optional) — $VEK address to flag fee-exempt so VEK-to-VEK is free
 //                                   (mainnet: 0xb4fa28e9dBA552dF8a55579Bc9494f0F7486d215)
 //   SUPPORT_STABLES=1  (optional) — whitelist USDC/USDT + wire their Chainlink USD feeds
@@ -47,7 +50,8 @@ async function main() {
   // ── Native ETH/USD feed ──────────────────────────────────────────────
   const nativeFeed = feeds && feeds.ethUsd;
   if (nativeFeed) {
-    await (await protocol.setPriceFeed(ethers.ZeroAddress, nativeFeed, 3600)).wait();
+    // 7200s = 2x the ETH/USD feed's 3600s heartbeat — a buffer so a late heartbeat doesn't trip StalePrice.
+    await (await protocol.setPriceFeed(ethers.ZeroAddress, nativeFeed, 7200)).wait();
     console.log(`Native ETH/USD feed set: ${nativeFeed} (${feeds.name})`);
   } else {
     console.log("No known ETH/USD feed for this network — set it manually to enable sendNative.");
@@ -93,10 +97,12 @@ async function main() {
   console.log("=".repeat(60));
   console.log("  ProtocolV2: " + protocolAddress);
   console.log("  Treasury:   " + treasuryAddr);
+  console.log("  WETH:       " + wethAddr);
   console.log("  Owner:      " + deployer.address + "  (transfer to the Safe next)");
   console.log("=".repeat(60));
-  console.log("Next: 1) npm run verify (Etherscan)  2) scripts/transfer-ownership.js  3) Safe accepts ownership");
-  console.log("      4) repoint Alaru appsettings Ethereum:VektesProtocol + dApp PROTOCOL/ABI to the v2 address");
+  console.log(`Next: 1) npm run verify -- --network <net> ${protocolAddress} ${treasuryAddr} ${wethAddr}`);
+  console.log("      2) node scripts/transfer-ownership-v2.js   3) Safe accepts ownership → node scripts/verify-accept-v2.js");
+  console.log("      4) repoint Alaru appsettings Ethereum:VektesProtocol + dApp PROTOCOL to the v2 address");
 
   const fs = require("fs");
   fs.writeFileSync("deployment-v2.json", JSON.stringify({
@@ -106,6 +112,8 @@ async function main() {
     contracts: { VektesProtocolV2: protocolAddress },
     config: {
       treasury: treasuryAddr,
+      weth: wethAddr,
+      constructorArgs: [treasuryAddr, wethAddr],
       nativeEthFeed: nativeFeed || null,
       vekToken: process.env.VEK_TOKEN || null,
       freeLaunch: process.env.FREE_LAUNCH === "1",

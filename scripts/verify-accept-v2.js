@@ -10,8 +10,10 @@ const fs = require("fs");
 const path = require("path");
 const ethers = require("ethers");
 
-const env = fs.readFileSync(path.join(__dirname, "..", ".env"), "utf8");
-const get = (k) => (env.match(new RegExp("^" + k + "=(.*)$", "m")) || [])[1]?.trim();
+// Env vars win; .env is a fallback and optional (a clean machine with exported vars works).
+const envPath = path.join(__dirname, "..", ".env");
+const env = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";
+const get = (k) => process.env[k] || (env.match(new RegExp("^" + k + "=(.*)$", "m")) || [])[1]?.trim();
 
 const SAFE = get("SAFE_ADDRESS") || "0xBdCDb466c70E21A985E7eA02Be6E838aD5c00207";
 
@@ -51,5 +53,5 @@ const addr = (w) => ethers.getAddress("0x" + w.slice(26));
     ? "HANDOFF COMPLETE — VektesProtocolV2 is owned by the Safe."
     : pending === SAFE
       ? "PENDING — run the Safe's acceptOwnership() (2-of-3) on the contract above."
-      : "NOT STARTED — deployer must transferOwnership(Safe) first (scripts/transfer-ownership.js)."));
+      : "NOT STARTED — deployer must transferOwnership(Safe) first (scripts/transfer-ownership-v2.js)."));
 })().catch((e) => { console.error(e.shortMessage || e.message); process.exit(1); });
