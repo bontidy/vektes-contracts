@@ -12,7 +12,7 @@ as the audited builds; both protocol contracts are Etherscan "exact match" verif
 | **VEK Token** | `0xb4fa28e9dBA552dF8a55579Bc9494f0F7486d215` | [verified](https://etherscan.io/address/0xb4fa28e9dBA552dF8a55579Bc9494f0F7486d215#code) |
 | **Vesting** | `0xcC77f6D5A6669DFf68d111D5caDf87a71d6568dc` | [verified](https://etherscan.io/address/0xcC77f6D5A6669DFf68d111D5caDf87a71d6568dc#code) |
 | **Protocol v2** (`VektesProtocolV2`, `audit-2.6.0`) — **current** | `0x1340cf73cbF9d62eDfC7ECCea49aCdbA420EAd34` | [verified](https://etherscan.io/address/0x1340cf73cbF9d62eDfC7ECCea49aCdbA420EAd34#code) |
-| **Protocol v1** (`VektesProtocol`, `audit-1.1.0`) — live, immutable, draining | `0xd0554A67EB0438a28A31adFc8D4CfBb4ec50E8B7` | [verified](https://etherscan.io/address/0xd0554A67EB0438a28A31adFc8D4CfBb4ec50E8B7#code) |
+| **Protocol v1** (`VektesProtocol`, `audit-1.1.0`) — live, immutable, retired — no new transfers | `0xd0554A67EB0438a28A31adFc8D4CfBb4ec50E8B7` | [verified](https://etherscan.io/address/0xd0554A67EB0438a28A31adFc8D4CfBb4ec50E8B7#code) |
 
 v2 is a **standalone** contract: it shares no state with v1 and there is no migration. Transfers already
 scheduled on v1 are claimed on v1; new integrations should use v2. Constructor args (for verification):

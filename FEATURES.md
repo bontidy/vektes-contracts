@@ -4,7 +4,7 @@ Vektes is a neutral, on-chain **settlement primitive** for final, scheduled, ded
 Ethereum. Platforms embed it to settle real payments with finality; end users can also use it directly via
 the app.
 
-**Status legend:** 🟢 **Live** (Ethereum mainnet) · v1 `0xd055…E8B7` (live, draining) · **v2 `0x1340…Ad34` — CertiK-audited (`audit-2.6.0`, final 2026-09-11), deployed 2026-09-11**
+**Status legend:** 🟢 **Live** (Ethereum mainnet) · v1 `0xd055…E8B7` (live, retired — no new transfers) · **v2 `0x1340…Ad34` — CertiK-audited (`audit-2.6.0`, final 2026-09-11), deployed 2026-09-11**
 
 ---
 

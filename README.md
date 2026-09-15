@@ -23,7 +23,7 @@ end users can also use it directly.
 | Version | Contract | Status |
 |---|---|---|
 | **v2** — current | `VektesProtocolV2.sol` | **Live on Ethereum mainnet** at [`0x1340cf73cbF9d62eDfC7ECCea49aCdbA420EAd34`](https://etherscan.io/address/0x1340cf73cbF9d62eDfC7ECCea49aCdbA420EAd34#code) (deployed 2026-09-11). CertiK-audited at tag `audit-2.6.0` (0 Critical / 0 Major, final 2026-09-11). Standalone — no shared state or migration with v1. Also on Sepolia → [TESTNET.md](TESTNET.md). |
-| **v1** — legacy | `VektesProtocol.sol` | **Live on Ethereum mainnet** at `0xd0554A67…E8B7`, immutable, draining. CertiK-audited (0 Critical / 0 Major). No new integrations. |
+| **v1** — legacy | `VektesProtocol.sol` | **Live on Ethereum mainnet** at `0xd0554A67…E8B7`, immutable, retired (no new transfers). CertiK-audited (0 Critical / 0 Major). No new integrations. |
 
 The `$VEK` token and vesting are unchanged across versions (no token migration).
 
