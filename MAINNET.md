@@ -2,7 +2,7 @@
 
 v1 deployed **2026-07-31** from the CertiK-audited `audit-1.1.0` code (final report: 0 Critical/Major,
 7 Resolved / 3 Acknowledged). **v2 deployed 2026-09-11** from the CertiK-audited `audit-2.6.0` code
-(final report 2026-09-11: 0 Critical/Major, 6 Resolved / 1 Acknowledged). Same source + compiler settings
+(final report 2026-09-11: 6 Resolved / 1 Acknowledged; the one Major finding was resolved). Same source + compiler settings
 as the audited builds; both protocol contracts are Etherscan "exact match" verified.
 
 ## Contracts (Ethereum mainnet, chainId 1)
@@ -28,12 +28,12 @@ treasury `0xBdCDb466c70E21A985E7eA02Be6E838aD5c00207`, WETH `0xC02aaA39b223FE8D0
   `transferOwnership(Safe)` (tx `0xc94cbb82…fcb3f`), then the Safe executed `acceptOwnership()` (2-of-3).
   `owner()` = the Safe, `pendingOwner()` = none (`npm run accept:v2` → HANDOFF COMPLETE). The throwaway
   key was destroyed after its dust was swept.
-- **Pending pre-mainnet-hardening (CertiK VEK-02):** a ~48h Timelock + public signer/timelock
-  disclosure. The 2-of-3 Safe satisfies the "≥⅔ multisig" part.
+- **Open hardening item (CertiK VEK-02 / VEV-01, acknowledged):** a ~48h Timelock on owner actions.
+  The 2-of-3 Safe satisfies the "≥⅔ multisig" part; signers are listed above.
 
 ## Launch configuration
 
-- **Fees: free launch.** All fee tiers set to **0 bps** (`FREE_LAUNCH`), so every transfer is free
+- **v1 fees (legacy): free launch.** All fee tiers set to **0 bps** (`FREE_LAUNCH`), so every transfer is free
   and no `$VEK` price oracle is required. Paid tiers (0.005 / 0.01 / 0.02%) can be restored later by
   the Safe via `updateFeeTier`, once a `$VEK/USD` feed exists.
 - **Supported assets at launch:** native **ETH**, **USDC**, **USDT** (Chainlink USD feeds wired;
@@ -46,9 +46,11 @@ treasury `0xBdCDb466c70E21A985E7eA02Be6E838aD5c00207`, WETH `0xC02aaA39b223FE8D0
 - **Token supply:** fixed 1,000,000,000 VEK, minted once to the Safe (no mint function). Distribution
   is executed *from* the Safe — fund vesting, seed liquidity, etc. — and is on-chain / verifiable.
 
-## Distribution — next steps (from the Safe)
+## Distribution (on-chain, current)
 
-The entire supply currently sits in the Safe. To execute the plan: seed the liquidity pool, and fund
-`VektesVesting` by approving it and calling `createSchedule` per beneficiary (team/advisors/early
-supporters), so those allocations vest on-chain. **The public token-distribution page is still
-pending securities-counsel review before publishing.**
+- **Safe** `0xBdCD…0207`: ~739.9M VEK (~74%) — treasury reserve, multisig-held, **not time-locked**.
+- **Team & insider lock:** 250M VEK (25%) in **UNCX** vesting (`vestingId 5035`) — 1-year cliff to
+  2027-08-04, then linear to 2030-08-04. (`VektesVesting` above is deployed but not used for this lock.)
+- **Liquidity:** ~9.5M VEK in the Uniswap v3 VEK/USDT 1% pool `0x95a0…244d`, LP NFT #1344498 locked on UNCX
+  (lock #1104) to ~2027-08-04.
+- Small public float. Live figures: [vektes.com/#supply](https://vektes.com/#supply) and [vektes.com/vesting](https://vektes.com/vesting).

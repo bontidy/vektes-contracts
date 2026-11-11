@@ -12,7 +12,7 @@ External audit reports are **public** — link each one here and keep the status
 | Firm | Scope | Audited commit / tag | Date | Report | Status |
 |---|---|---|---|---|---|
 | **CertiK** | `VektesProtocol`, `VektesToken`, `VektesVesting` | `audit-1.1.0` | 2026-07-30 | [Final](https://skyharbor.certik.com/shared-report/d03cb7fb-cc0a-4903-b60c-77cc6efec458) | ✅ Final — 7 Resolved / 3 Acknowledged |
-| **CertiK** | `VektesProtocolV2` (re-audit) | `audit-2.6.0` (`efa8e94`) | 2026-09-11 | Final — public Skyharbor link to follow | ✅ Final — 6 Resolved / 1 Acknowledged (0 Critical / 0 Major) |
+| **CertiK** | `VektesProtocolV2` (re-audit) | `audit-2.6.0` (`efa8e94`) | 2026-09-11 | Final — public Skyharbor link to follow | ✅ Final — 6 Resolved / 1 Acknowledged (no open Critical / Major) |
 
 **CertiK v2 final result (2026-09-11):** 7 findings — 0 Critical, 1 Major, 4 Medium, 1 Minor,
 1 Centralization; **6 Resolved, 1 Acknowledged, 0 Declined, 0 Partially Resolved**. Preliminary
@@ -34,14 +34,32 @@ comments 2026-09-04, re-review 2026-09-09, final 2026-09-11. Dispositions:
 (token distribution) and VEK-02 (owner privileges) are centralization items, and VEK-11 (native
 instant-transfer gas griefing — no fund loss) is informational.
 
-> **CertiK note on VEK-02:** the Sepolia Safe currently has **one signer**. For full mitigation
+> **CertiK note on VEK-02 (v1 audit, 2026-07):** at audit time the Sepolia Safe had **one signer**; mainnet is
+> owned by a **2-of-3** Safe. For full mitigation
 > (not just acknowledgement), CertiK recommends a **⅔ / ⅗ multisig + ~48h Timelock + a public
 > link disclosing signers/timelock**. Tracked as pre-mainnet hardening in `GOVERNANCE.md`.
 
 - **Bug bounty:** _TBD_ (e.g. Immunefi) — link when live.
 - Audits are two rounds: initial report → fixes → re-review/final report.
 
-## CertiK remediation → final dispositions (2026-07-30)
+## v2 controls (mainnet `0x1340…Ad34`)
+
+- **Owner:** the 2-of-3 Gnosis Safe `0xBdCDb466c70E21A985E7eA02Be6E838aD5c00207` (`Ownable2Step`). Owner powers are
+  configuration only — see [`GOVERNANCE.md`](GOVERNANCE.md). No upgrade, mint, rescue or redirect power.
+- **Fees:** in-kind, immutable 1% ceiling (`MAX_FEE_BPS`), strict per-call `maxFee`; all tiers 0 bps today.
+- **Pause never traps funds:** `pause` blocks only *new* commitments (`send*`, `createClaimable*`,
+  `createCampaign`, `topUpCampaign`, `createAllowance`). `release`, `releaseMany`, `reject`, `claimTo`,
+  `claimCampaign`, `reclaim`, `reclaimCampaign`, `withdraw`, `claimAllowance` and `cancelAllowance` stay open.
+- **Deliver-or-credit:** no payout path reverts on an undeliverable recipient (WETH fallback / `withdraw` credit).
+- Mainnet bytecode is byte-identical to the audited tag `audit-2.6.0`.
+
+---
+
+*The sections below document the **v1** (`VektesProtocol`, `audit-1.1.0`) audit, tooling and design notes. They
+are kept for the record; function names such as `claim`, `batchClaim`, `rejectTransfer` and `maxFeeVek`, and
+the fee-in-$VEK model, are **v1-only** and do not apply to v2.*
+
+## v1 — CertiK remediation → final dispositions (2026-07-30)
 
 CertiK's final status is the last column (verbatim from the report).
 
@@ -56,14 +74,14 @@ CertiK's final status is the last column (verbatim from the report).
 | VEK-10 | Info | Misleading fee-unit comments (code was correct) | comments corrected | ✅ Resolved |
 | VEK-11 | Info | Native instant-transfer `.call` gas griefing (no fund loss) | Acknowledged — documented; no fixed-gas cap by design (would break contract recipients) | 🟡 Acknowledged |
 | VEK-01 | Cent | Initial token distribution | Mainnet allocations to the multisig / vesting (UNCX) are on-chain and verifiable | 🟡 Acknowledged |
-| VEK-02 | Cent | Owner privileges | Multisig owner (Safe `0x6ec2…06BeF`, done) + disclosure ([`GOVERNANCE.md`](GOVERNANCE.md)); **⅔/⅗ + Timelock + public link still pending** (Safe is 1-signer today) | 🟡 Acknowledged |
+| VEK-02 | Cent | Owner privileges | Multisig owner (Safe `0x6ec2…06BeF`, done) + disclosure ([`GOVERNANCE.md`](GOVERNANCE.md)); mainnet owner is now the **2-of-3** Safe `0xBdCD…0207`; **Timelock still pending** | 🟡 Acknowledged |
 
 *(Numbering follows CertiK's final report: the preliminary "VEK-09" native gas-griefing item is
 **VEK-11** in the final; there is no VEK-09 in the final numbering.)*
 
 > An audit is a point-in-time expert review, **not** a guarantee that the code is free of bugs.
 
-## Tooling
+## v1 — Tooling
 
 - **Slither** `0.11.5` — `slither . --exclude-dependencies --filter-paths "node_modules|mocks"`.
   Re-run after the fee-in-$VEK / slippage-cap / pause / Ownable2Step changes: no new findings
@@ -74,14 +92,14 @@ CertiK's final status is the last column (verbatim from the report).
 - Test suite: 99 passing; `VektesProtocol.sol` at ~98% statement / 100% function coverage,
   including randomized invariant/fuzz tests (solvency, fee bounds, dedup, claim-once).
 
-## Primary controls
+## v1 — Primary controls
 
 - **`ReentrancyGuard`** on every state-changing external entry point (`send`, `sendNative`, `claim`, `batchClaim`).
 - **Checks-Effects-Interactions**: `claim`/`batchClaim` set `claimed = true` before the payout; `rejectTransfer` sets `cancelled = true` before refunding; `send`/`sendNative` write bookkeeping (counters) before outbound transfers.
 - **`Pausable`** emergency stop on *inflows* only (`send`/`sendNative`); exit paths stay open. **`SafeERC20`** for non-standard tokens.
 - **Curated token whitelist only** (open-token mode removed in `audit-1.1.0`; standard ERC-20s only, no fee-on-transfer/rebasing) plus a **required USD price feed per token** with positivity + **per-feed** staleness guards.
 
-## Slither findings — triage
+## v1 — Slither findings — triage
 
 | Detector | Location | Disposition |
 |---|---|---|
@@ -94,7 +112,7 @@ CertiK's final status is the last column (verbatim from the report).
 | `naming-convention` | `_treasury`, `_burnPercentage` params | **Accepted.** Leading-underscore setter params are consistent with the constructor style across the codebase. |
 | `cache-array-length` | fee-tier loops | **Accepted.** `feeTiers` has 4 elements; caching yields negligible gas. |
 
-## Known design considerations (for audit)
+## v1 — Known design considerations (for audit)
 
 1. **Oracle trust & decimals.** Fee tiers depend on owner-registered Chainlink feeds. `_toUsd6`
    uses `Math.mulDiv` (512-bit intermediate) and the token's own `decimals()`. Tokens whose
@@ -130,8 +148,8 @@ CertiK's final status is the last column (verbatim from the report).
    `nonReentrant` and CEI (`cancelled` set before the refund); `claim`/`batchClaim`/
    `isClaimable` all honor the `cancelled` flag to prevent any double-spend.
 
-## Recommended pre-mainnet steps
+## Open hardening items
 
-- Independent professional audit(s) and an Immunefi bug bounty.
-- Foundry/Echidna stateful invariant fuzzing (solvency, claim-once, dedup, fee bounds).
-- Move ownership to a multisig + timelock.
+- ~48h Timelock on owner actions (CertiK VEK-02 / VEV-01 — acknowledged, not yet implemented).
+- Bug bounty (e.g. Immunefi).
+- Publish the public Skyharbor link for the v2 final report.

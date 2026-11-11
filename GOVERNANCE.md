@@ -1,57 +1,45 @@
 # Governance & Ownership — Vektes Protocol
 
-## Current state
+## Current state (Ethereum mainnet)
 
-All three contracts (`VektesProtocol`, `VektesToken`, `VektesVesting`) use OpenZeppelin
-**`Ownable2Step`**. On Sepolia (`audit-1.1.0`) ownership is held by a **Gnosis Safe multisig**
-(`0x6ec24b860551a3491fDb9E4AD78C5Ca751106BeF`) — no single EOA controls fee parameters, price
-feeds, treasury, or pause. The mainnet Safe will be a higher-threshold multisig (see below).
-
-Owner-gated functions:
+All contracts use OpenZeppelin **`Ownable2Step`** and are owned by the **2-of-3 Gnosis Safe**
+`0xBdCDb466c70E21A985E7eA02Be6E838aD5c00207` (signers `0x72780cEd…2D2111c`, `0x583226F5…13Ed19CD`,
+`0xAE9a0F44…2AF99f6c3`). No single key can act alone. Addresses and handoff transactions: [`MAINNET.md`](MAINNET.md).
 
 | Contract | onlyOwner functions |
 |---|---|
-| `VektesProtocol` | `updateFeeTier`, `setTreasury`, `setBurnPercentage`, `setTokenSupport`, `setPriceFeed`, `setStalePriceThreshold`, `setFeeToken`, `pause`, `unpause` |
-| `VektesVesting` | `createSchedule`, `revoke` |
+| `VektesProtocolV2` (current, `0x1340…Ad34`) | `updateFeeTier`, `setFeeExempt`, `setTreasury`, `withdrawFees`, `setTokenSupport`, `setPriceFeed`, `setStalePriceThreshold`, `pause`, `unpause` |
+| `VektesProtocol` (v1, retired, `0xd055…E8B7`) | `updateFeeTier`, `setTreasury`, `setBurnPercentage`, `setTokenSupport`, `setPriceFeed`, `setStalePriceThreshold`, `setFeeToken`, `pause`, `unpause` |
+| `VektesVesting` | `createSchedule`, `revoke` (not used for the insider lock, which is on UNCX) |
 | `VektesToken` | *(none — `Ownable2Step` is inert; no owner-gated logic)* |
 
-## Privileged-roles disclosure (CertiK VEK-02)
+## Privileged-roles disclosure — v2 (CertiK VEV-01 / VEK-02)
 
-Public, plain-language disclosure of every privileged capability and who holds it.
+**What the owner CAN do on v2:**
 
-**Who holds the keys.** The `owner` of all three contracts is the **Gnosis Safe multisig**
-(Sepolia: `0x6ec24b860551a3491fDb9E4AD78C5Ca751106BeF`; mainnet Safe + signer set published
-before launch). Handoff uses `Ownable2Step` (the Safe must call `acceptOwnership()`), so a
-mistyped target can never brick control.
-
-**What the owner CAN do:**
-
-- Set fee tiers (`updateFeeTier`), the fee token (`setFeeToken`), the treasury address
-  (`setTreasury`), and the burn split (`setBurnPercentage`).
-- Whitelist tokens (`setTokenSupport`) and register/adjust their Chainlink price feeds and
-  staleness thresholds (`setPriceFeed`, `setStalePriceThreshold`).
-- Pause / unpause **new inflows** (`pause`/`unpause`).
-- Create and revoke vesting schedules (`createSchedule`, `revoke` — revoke returns only the
-  *unvested* remainder).
+- Set fee tiers (`updateFeeTier`) — **never above 1%** (`MAX_FEE_BPS`, immutable). All tiers are 0 today.
+- Flag tokens fee-exempt (`setFeeExempt`; `$VEK` is exempt), and whitelist tokens and their Chainlink feeds
+  and staleness thresholds (`setTokenSupport`, `setPriceFeed`, `setStalePriceThreshold`).
+- Set the fee destination (`setTreasury`) and sweep **accrued fees only**, **only to `treasury()`**
+  (`withdrawFees`).
+- Pause / unpause **new commitments** (`pause`/`unpause`).
 
 **What the owner CANNOT do (hard limits in code):**
 
-- Cannot reverse, cancel, redirect, or claw back any submitted transfer (sender-irrevocable).
-- Cannot seize or move users' locked/scheduled funds, or mint $VEK (no mint function exists).
-- Cannot trap funds by pausing — `claim`, `batchClaim`, and `rejectTransfer` stay open while
-  paused; pause only blocks *new* `send`/`sendNative`.
-- Cannot set a fee above the top tier; senders can further bound it per-transfer with
-  `maxFeeVek`.
+- Cannot reverse, cancel, redirect, delay or claw back any committed transfer, claim-link, campaign or
+  allowance, and cannot touch user escrow (only `accruedFees` can be swept).
+- Cannot upgrade the contract (non-upgradeable), mint $VEK (no mint function), or rescue arbitrary tokens.
+- Cannot trap funds by pausing — `release`, `releaseMany`, `reject`, `claimTo`, `claimCampaign`, `reclaim`,
+  `reclaimCampaign`, `withdraw`, `claimAllowance` and `cancelAllowance` stay open while paused.
+- Cannot charge a sender more than the `maxFee` that sender passed, or more than 1%.
 
-**Planned hardening (pre-mainnet):** add a **Timelock** on parameter changes (public delay
-between queue and execution) plus an `AccessControl` split — a fast, low-threshold **Guardian**
-that can *only* pause, and a higher-bar/timelocked **admin** for parameter changes. Tracked
-below under "The pause tradeoff".
+**Open hardening:** a ~48h **Timelock** on owner actions, and optionally a pause-only **Guardian** role
+(CertiK's recommendation; acknowledged, not yet implemented). Tracked below under "The pause tradeoff".
 
-## Target: multisig owner (Gnosis Safe)
+## How ownership is handed to the Safe
 
-Move ownership of all three contracts to a **Gnosis Safe** multisig (e.g. **3-of-5**). No signer
-can act unilaterally; every admin action needs a threshold of signatures.
+This is the procedure used for every deployment (done for mainnet v1 and v2). No signer can act
+unilaterally; every admin action needs a threshold of signatures.
 
 ### Steps
 
@@ -75,14 +63,15 @@ can act unilaterally; every admin action needs a threshold of signatures.
 5. **Accept from the Safe** — from the multisig, call `acceptOwnership()` on **each** contract
    (Safe UI → New transaction → Transaction Builder). Only after acceptance does ownership move.
 6. **Verify** with `npm run check-owners` (shows owner + any pending) and execute one admin call
-   (e.g. `setBurnPercentage`) from the Safe to confirm control.
+   (e.g. `setStalePriceThreshold` to its current value) from the Safe to confirm control.
 
 ## The pause tradeoff
 
 `pause()`/`unpause()` become multisig actions, so **emergency pause is only as fast as your
 signers can gather a threshold of signatures**. Note that pausing **cannot trap user funds** —
-`claim`, `batchClaim`, and `rejectTransfer` remain callable while paused, so recipients can
-always withdraw and senders can always be refunded; pause only blocks *new* transfers.
+every exit path (on v2: `release`, `reject`, `claimTo`, `reclaim`, `withdraw`, etc.; on v1: `claim`,
+`batchClaim`, `rejectTransfer`) remains callable while paused, so recipients can always be paid and senders
+can always be refunded; pause only blocks *new* commitments.
 Mitigations for pause latency:
 
 - Keep an **on-call subset** of signers reachable, or use a **lower threshold** Safe dedicated
@@ -90,7 +79,7 @@ Mitigations for pause latency:
 - **Future hardening (not yet implemented):** split roles via `AccessControl` — a fast, low-
   threshold **Guardian** that can *only* pause, plus a higher-bar/timelocked **admin** for
   parameter changes. This keeps emergency response instant while making privileged parameter
-  changes deliberate. Tracked as a pre-mainnet item.
+  changes deliberate. Open hardening item.
 
 ## Caveats
 
@@ -99,5 +88,5 @@ Mitigations for pause latency:
   acceptance and can be re-pointed). Still double-check the address.
 - `VektesToken`'s ownership is **inert** (no owner-gated functions). You may transfer it for
   consistency or **renounce** it; either is safe.
-- Renouncing ownership of `VektesProtocol`/`VektesVesting` would permanently disable all admin
+- Renouncing ownership of `VektesProtocolV2`/`VektesProtocol`/`VektesVesting` would permanently disable all admin
   functions (including `pause`) — do **not** renounce those unless that is explicitly intended.
